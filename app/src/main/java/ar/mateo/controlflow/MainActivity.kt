@@ -976,7 +976,7 @@ private fun TvDialog(onClose: () -> Unit) {
     var msg by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
 
-    fun pick(f: Tv.Found) { ip = f.ip; mac = f.mac; name = f.name; msg = "Encontré «${f.name}». Tocá Guardar." }
+    fun pick(f: Tv.Found) { ip = f.ip; mac = f.mac; name = f.name; msg = if (f.mac.isBlank()) "Encontré «${f.name}», pero no informó su MAC. Escribila (Configuración → Soporte → Acerca de este TV) y tocá Guardar." else "Encontré «${f.name}». Tocá Guardar." }
 
     AlertDialog(
         onDismissRequest = onClose,

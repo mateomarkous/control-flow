@@ -69,7 +69,8 @@ object Tv {
             c.disconnect()
             val j = JSONObject(body)
             val dev = j.optJSONObject("device")
-            val mac = cleanMac(dev?.optString("wifiMac").orEmpty()) ?: return@withContext null
+            // si está por cable puede no informar la MAC: igual la devolvemos y se carga a mano
+            val mac = cleanMac(dev?.optString("wifiMac").orEmpty()) ?: ""
             val name = (dev?.optString("name")?.takeIf { it.isNotBlank() } ?: j.optString("name", "Tele Samsung"))
                 .removePrefix("[TV] ").ifBlank { "Tele Samsung" }
             val on = dev?.optString("PowerState", "on")?.lowercase() != "standby"
@@ -129,7 +130,7 @@ object Tv {
                 found = coroutineScope { open.map { async { info(it) } }.awaitAll().filterNotNull() }
             }
         }
-        found.distinctBy { it.mac }
+        found.distinctBy { it.mac.ifBlank { it.ip } }
     }
 
     /** Manda el paquete mágico varias veces, a todas las direcciones útiles. */
