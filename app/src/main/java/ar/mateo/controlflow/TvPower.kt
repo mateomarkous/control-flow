@@ -12,6 +12,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.DatagramPacket
@@ -56,6 +57,8 @@ object Tv {
         app = ctx.applicationContext
         val ip = prefs.getString("ip", null); val mac = prefs.getString("mac", null)
         if (!ip.isNullOrBlank() && !mac.isNullOrBlank()) saved.value = Found(ip, prefs.getString("name", "Tele Samsung") ?: "Tele Samsung", mac)
+        // El widget del botón de encendido se pinta turquesa cuando la tele está prendida
+        AppScope.launch { isOn.collect { PowerWidget.refreshAll(app) } }
     }
 
     fun save(f: Found) {
