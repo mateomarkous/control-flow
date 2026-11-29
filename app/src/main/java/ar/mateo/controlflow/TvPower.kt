@@ -63,7 +63,7 @@ object Tv {
         saved.value = f
     }
 
-    fun forget() { prefs.edit().clear().apply(); saved.value = null }
+    fun forget() { prefs.edit().clear().apply(); saved.value = null; isOn.value = null }
 
     /** Normaliza una MAC a "AA:BB:CC:DD:EE:FF". Devuelve null si no es válida. */
     fun cleanMac(s: String): String? {
@@ -274,6 +274,37 @@ object Tv {
     /** Vincular con la tele PRENDIDA: la tele muestra un cartel y hay que elegir «Permitir». */
     suspend fun pair(ip: String): Boolean = remote(ip, null, 30000)
 
+    /** ¿La tele está prendida? (se actualiza mientras la app está abierta). null = no se sabe. */
+    val isOn = MutableStateFlow<Boolean?>(null)
+
+    /** Consulta rápida del estado (prendida / en reposo o apagada). */
+    suspend fun refresh(): Boolean? {
+        val tv = saved.value ?: return null.also { isOn.value = null }
+        val r = info(tv.ip, 900)
+        val on = r != null && r.on
+        isOn.value = on
+        return on
+    }
+
+    /** Apaga la tele con la tecla POWER por red. Devuelve true si dejó de estar prendida. */
+    suspend fun powerOff(): Boolean {
+        val tv = saved.value ?: return false
+        val log = mutableListOf<String>()
+        try {
+            val now = info(tv.ip, 1000)
+            if (now == null || !now.on) { log.add("ya estaba apagada"); isOn.value = false; return true }
+            if (!remote(tv.ip, "KEY_POWER", 4000)) { log.add("no aceptó la tecla POWER (¿falta vincular?)"); return false }
+            log.add("mandé POWER")
+            repeat(8) {
+                delay(800)
+                val r = info(tv.ip, 700)
+                if (r == null || !r.on) { log.add("se apagó"); isOn.value = false; return true }
+            }
+            log.add("sigue prendida")
+            return false
+        } finally { lastLog = log.joinToString(" → ") }
+    }
+
     /** Lo que pasó en el último intento (para mostrar en la configuración). */
     var lastLog = ""
         private set
@@ -288,7 +319,7 @@ object Tv {
         val log = mutableListOf<String>()
         try {
             val now = info(tv.ip, 1000)
-            if (now != null && now.on) { log.add("ya estaba prendida"); return true }
+            if (now != null && now.on) { log.add("ya estaba prendida"); isOn.value = true; return true }
             var keySent = false
             if (now != null) {
                 log.add("en reposo con red")
@@ -301,7 +332,7 @@ object Tv {
             repeat(15) { i ->
                 delay(1000)
                 val r = info(tv.ip, 800)
-                if (r != null && r.on) { log.add("prendió"); return true }
+                if (r != null && r.on) { log.add("prendió"); isOn.value = true; return true }
                 if (r != null && (!keySent || i % 4 == 3)) {
                     log.add("responde en reposo: mandé POWER")
                     keySent = remote(tv.ip, "KEY_POWER", 4000) || keySent

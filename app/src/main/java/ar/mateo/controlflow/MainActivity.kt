@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -105,15 +106,14 @@ object Apps {
     const val FLOW = "market://launch?id=ar.com.flow.androidtv_stb"
 }
 
-private val Bg = Color(0xFF0D0D0F)
-private val Body = Color(0xFF232427)
-private val BodyDark = Color(0xFF1A1B1D)
-private val Btn = Color(0xFF111214)
-private val BtnPressed = Color(0xFF2C2E32)
-private val Label = Color(0xFFEDEDED)
-private val Turq = Color(0xFF6DD3CF)
-private val TurqPressed = Color(0xFF52B8B4)
-private val Pill = Color(0xFFF3F3F1)
+private val Bg = Fx.Bg
+private val Body = Fx.CardTop
+private val BodyDark = Fx.Card
+private val Btn = Fx.Key
+private val BtnPressed = Fx.KeyPressed
+private val Label = Fx.Text
+private val Turq = Fx.Turq
+private val TurqPressed = Fx.TurqDeep
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -164,7 +164,19 @@ fun AppRoot() {
     val prefs = remember { ctx.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE) }
     var tab by remember { mutableStateOf(prefs.getInt("tab", 0)) }
     UiState.tab = tab
-    MaterialTheme(colorScheme = darkColorScheme(primary = Turq, onPrimary = Color(0xFF0E2A29), background = Bg, surface = Body)) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Turq, onPrimary = Fx.OnTurq, secondary = Turq, onSecondary = Fx.OnTurq,
+            background = Bg, onBackground = Label, surface = Fx.Card, onSurface = Label,
+            surfaceVariant = Fx.Key, onSurfaceVariant = Fx.Sub, outline = Fx.Line, outlineVariant = Fx.Line,
+            surfaceContainer = Fx.CardTop, surfaceContainerHigh = Fx.CardTop, surfaceContainerHighest = Fx.Key,
+            error = Fx.Red,
+        ),
+        shapes = androidx.compose.material3.Shapes(
+            small = RoundedCornerShape(14.dp), medium = RoundedCornerShape(18.dp),
+            large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(30.dp),
+        ),
+    ) {
         Surface(Modifier.fillMaxSize(), color = Bg) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 TabSwitch(tab) { tab = it; prefs.edit().putInt("tab", it).apply() }
@@ -180,39 +192,55 @@ fun AppRoot() {
 @Composable
 private fun TabSwitch(selected: Int, onSelect: (Int) -> Unit) {
     val conn by Ctl.conn.collectAsState()
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         TvButton()
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         TabPills(selected, onSelect, Modifier.weight(1f))
-        Spacer(Modifier.width(10.dp))
-        // Flow connection status (tap: reconnect / change box)
+        Spacer(Modifier.width(12.dp))
+        // Estado de la conexión con el deco (tocar: reconectar / cambiar deco)
         if (selected == 0 && Ctl.host != null) {
             val color = when (conn) {
-                Conn.Connected -> Color(0xFF39D27A)
-                Conn.Connecting, Conn.Idle -> Color(0xFFF2B33D)
-                else -> Color(0xFFEF5350)
+                Conn.Connected -> Fx.Green
+                Conn.Connecting, Conn.Idle -> Fx.Amber
+                else -> Fx.Red
             }
+            var pressed by remember { mutableStateOf(false) }
+            val sc = pressScale(pressed)
             Box(
-                Modifier.size(38.dp).clip(CircleShape).background(Body).clickable { UiState.showFlowInfo = true },
+                Modifier.size(46.dp).graphicsLayer { scaleX = sc; scaleY = sc }
+                    .keySurface(CircleShape, pressed)
+                    .pointerInput(Unit) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { UiState.showFlowInfo = true }) },
                 contentAlignment = Alignment.Center,
-            ) { Box(Modifier.size(12.dp).clip(CircleShape).background(color)) }
-        } else Spacer(Modifier.size(38.dp))
+            ) { Box(Modifier.size(22.dp).glow(color, spread = 1.1f), contentAlignment = Alignment.Center) { Box(Modifier.size(10.dp).clip(CircleShape).background(color)) } }
+        } else Spacer(Modifier.size(46.dp))
     }
 }
 
 @Composable
 private fun TabPills(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
-    Row(
-        modifier.height(38.dp).clip(RoundedCornerShape(19.dp)).background(Body).padding(3.dp),
+    val labels = listOf("Flow", "Chromecast")
+    BoxWithConstraints(
+        modifier.height(46.dp).shadow(10.dp, RoundedCornerShape(23.dp), ambientColor = Color.Black, spotColor = Color.Black)
+            .clip(RoundedCornerShape(23.dp)).background(Fx.Card).border(1.dp, Fx.CardEdge, RoundedCornerShape(23.dp)).padding(4.dp),
     ) {
-        listOf("Flow", "Chromecast").forEachIndexed { i, label ->
-            val on = i == selected
-            Box(
-                Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(16.dp))
-                    .background(if (on) Turq else Color.Transparent).clickable { onSelect(i) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, color = if (on) Color(0xFF16302F) else Label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        val w = maxWidth / labels.size
+        val x by androidx.compose.animation.core.animateDpAsState(
+            w * selected, androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 500f), label = "tab",
+        )
+        // indicador que se desliza
+        Box(
+            Modifier.offset(x = x).width(w).fillMaxHeight()
+                .clip(RoundedCornerShape(19.dp)).background(Brush.verticalGradient(listOf(Fx.TurqTop, Fx.TurqDeep)))
+        )
+        Row(Modifier.fillMaxSize()) {
+            labels.forEachIndexed { i, label ->
+                val on = i == selected
+                val col by androidx.compose.animation.animateColorAsState(if (on) Fx.OnTurq else Fx.Sub, label = "tabc")
+                Box(
+                    Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(19.dp))
+                        .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onSelect(i) },
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, color = col, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -242,17 +270,15 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
     var showKeyboard by remember { mutableStateOf(false) }
     var editIndex by remember { mutableStateOf<Int?>(null) } // -1 = new shortcut
     val shortcuts by Ctl.shortcuts.collectAsState()
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp)) {
         // Fixed rows are sized in "units"; the D-pad takes all the height that is left.
         val fixedH = 690f
         val u = min(maxHeight.value / (fixedH + 230f), maxWidth.value / 370f).dp
         Column(
             Modifier
                 .fillMaxSize()
-                .shadow(16.dp, RoundedCornerShape(u * 46))
-                .clip(RoundedCornerShape(u * 46))
-                .background(Brush.verticalGradient(listOf(Body, BodyDark)))
-                .padding(horizontal = u * 20, vertical = u * 14),
+                .cardSurface(RoundedCornerShape(u * 40))
+                .padding(horizontal = u * 20, vertical = u * 16),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // MODE · LAST · keyboard · GUIDE · power
@@ -275,7 +301,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                 }
                 Box(Modifier.align(Alignment.BottomCenter)) {
                     RoundKey(u, 64, bg = Turq, bgPressed = TurqPressed, onFire = { Ctl.openApp(Apps.FLOW) }) {
-                        Text("flow", color = Color(0xFF16302F), fontSize = sp(u, 23), fontWeight = FontWeight.Medium)
+                        Text("flow", color = Fx.OnTurq, fontSize = sp(u, 23), fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Box(Modifier.align(Alignment.TopEnd).offset(x = -u * 6)) {
@@ -356,13 +382,12 @@ fun WideKey(u: Dp, modifier: Modifier, repeat: Boolean = false, onFire: () -> Un
     var pressed by remember { mutableStateOf(false) }
     val fire by rememberUpdatedState(onFire)
     val haptic = rememberHaptic()
-    val shape = RoundedCornerShape(u * 26)
+    val shape = RoundedCornerShape(u * 20)
+    val sc = pressScale(pressed, 0.94f)
     Box(
         modifier.height(u * 52)
-            .graphicsLayer { val s = if (pressed) 0.95f else 1f; scaleX = s; scaleY = s }
-            .shadow(if (pressed) 1.dp else 4.dp, shape).clip(shape)
-            .background(if (pressed) BtnPressed else Btn)
-            .border(1.dp, Color(0x22FFFFFF), shape)
+            .graphicsLayer { scaleX = sc; scaleY = sc }
+            .keySurface(shape, pressed, elevation = 8.dp)
             .pressKey(repeat, { pressed = it }, { _, _ -> fire() }, haptic),
         contentAlignment = Alignment.Center,
     ) { content() }
@@ -374,11 +399,15 @@ fun ShortcutTile(u: Dp, sc: Ctl.Shortcut, modifier: Modifier, onTap: () -> Unit,
     val tap by rememberUpdatedState(onTap)
     val long by rememberUpdatedState(onLongPress)
     val view = LocalView.current
-    val shape = RoundedCornerShape(u * 22)
-    Box(
-        modifier.height(u * 44)
-            .graphicsLayer { val s = if (pressed) 0.95f else 1f; scaleX = s; scaleY = s }
-            .shadow(3.dp, shape).clip(shape).background(if (pressed) Color(0xFFD9D9D6) else Pill)
+    val shape = RoundedCornerShape(u * 18)
+    val scale = pressScale(pressed, 0.94f)
+    val brand = ShortcutColors.getOrElse(sc.color) { ShortcutColors[1] }
+    // los colores muy oscuros (negro, azul noche) se muestran turquesa para que se distingan del fondo
+    val dot = if (brand.red + brand.green + brand.blue < 0.45f) Turq else brand
+    Row(
+        modifier.height(u * 46)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .keySurface(shape, pressed, elevation = 8.dp)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = { pressed = true; tryAwaitRelease(); pressed = false },
@@ -386,12 +415,15 @@ fun ShortcutTile(u: Dp, sc: Ctl.Shortcut, modifier: Modifier, onTap: () -> Unit,
                     onLongPress = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); long() },
                 )
             }
-            .padding(horizontal = u * 4),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = u * 8),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(Modifier.size(u * 7).clip(CircleShape).background(dot))
+        Spacer(Modifier.width(u * 6))
         Text(
-            sc.name, color = ShortcutColors.getOrElse(sc.color) { ShortcutColors[1] },
-            fontSize = sp(u, if (sc.name.length > 9) 12 else 15), fontWeight = FontWeight.Bold, maxLines = 1,
+            sc.name, color = Label,
+            fontSize = sp(u, if (sc.name.length > 8) 11 else 14), fontWeight = FontWeight.SemiBold, maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
@@ -399,11 +431,11 @@ fun ShortcutTile(u: Dp, sc: Ctl.Shortcut, modifier: Modifier, onTap: () -> Unit,
 
 @Composable
 fun AddTile(u: Dp, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(u * 22)
+    val shape = RoundedCornerShape(u * 18)
     Box(
-        modifier.height(u * 44).clip(shape).border(1.5.dp, Color(0xFF55575C), shape).clickable { onClick() },
+        modifier.height(u * 46).clip(shape).background(Color(0x0DFFFFFF)).border(1.dp, Fx.Line, shape).clickable { onClick() },
         contentAlignment = Alignment.Center,
-    ) { Text("+ App", color = Color(0xFFAAAAAA), fontSize = sp(u, 14), fontWeight = FontWeight.SemiBold) }
+    ) { Text("+  App", color = Fx.Sub, fontSize = sp(u, 14), fontWeight = FontWeight.SemiBold) }
 }
 
 /** Add / edit a shortcut. index = -1 creates a new one. */
@@ -552,14 +584,19 @@ fun RoundKey(
     var pressed by remember { mutableStateOf(false) }
     val fire by rememberUpdatedState(onFire)
     val haptic = rememberHaptic()
+    val accent = bg != Btn
+    val sc = pressScale(pressed)
     Box(
         Modifier
             .size(u * diameter)
-            .graphicsLayer { val s = if (pressed) 0.93f else 1f; scaleX = s; scaleY = s }
-            .shadow(if (pressed) 1.dp else 5.dp, CircleShape)
-            .clip(CircleShape)
-            .background(if (pressed) bgPressed else bg)
-            .border(1.dp, Color(0x22FFFFFF), CircleShape)
+            .graphicsLayer { scaleX = sc; scaleY = sc }
+            .let { if (accent) it.glow(bg, if (pressed) 0.4f else 0.8f) else it }
+            .keySurface(
+                CircleShape, pressed,
+                top = if (accent) Fx.TurqTop else Fx.KeyTop,
+                bottom = if (accent) bgPressed else Fx.Key,
+                pressedColor = if (accent) bgPressed else Fx.KeyPressed,
+            )
             .pressKey(repeat, { pressed = it }, { _, _ -> fire() }, haptic),
         contentAlignment = Alignment.Center,
     ) { content() }
@@ -568,13 +605,12 @@ fun RoundKey(
 @Composable
 fun StatusKey(u: Dp, conn: Conn, onClick: () -> Unit) {
     val color = when (conn) {
-        Conn.Connected -> Color(0xFF39D27A)
-        Conn.Connecting, Conn.Idle -> Color(0xFFF2B33D)
-        else -> Color(0xFFEF5350)
+        Conn.Connected -> Fx.Green
+        Conn.Connecting, Conn.Idle -> Fx.Amber
+        else -> Fx.Red
     }
     Box(
-        Modifier.size(u * 66).shadow(5.dp, CircleShape).clip(CircleShape).background(Btn)
-            .border(1.dp, Color(0x22FFFFFF), CircleShape).clickable { onClick() },
+        Modifier.size(u * 66).keySurface(CircleShape, false).clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(u * 16).clip(CircleShape).background(color))
@@ -586,6 +622,7 @@ fun DPad(u: Dp, diameter: Int) {
     var pressedKey by remember { mutableStateOf(0) }
     val haptic = rememberHaptic()
     val okFrac = 0.44f // OK button diameter relative to the ring
+    val okScale = pressScale(pressedKey == K.OK, 0.94f)
     fun keyAt(p: Offset, s: IntSize): Int {
         val cx = s.width / 2f; val cy = s.height / 2f
         val dx = p.x - cx; val dy = p.y - cy
@@ -595,9 +632,11 @@ fun DPad(u: Dp, diameter: Int) {
     Box(
         Modifier
             .size(u * diameter)
-            .shadow(8.dp, CircleShape)
+            .glow(Turq, 0.55f, 1.18f)
+            .shadow(14.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(CircleShape)
-            .background(Brush.radialGradient(listOf(Turq, Color(0xFF5CC4C0))))
+            .background(Brush.verticalGradient(listOf(Fx.TurqTop, Turq, Fx.TurqDeep)))
+            .border(1.dp, Brush.verticalGradient(listOf(Color(0x55FFFFFF), Color(0x00FFFFFF))), CircleShape)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = { pos ->
                     val k = keyAt(pos, size)
@@ -619,8 +658,8 @@ fun DPad(u: Dp, diameter: Int) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2f
             val c = center
-            val mark = Color(0x332B6E6B)
-            val hl = Color(0x33000000)
+            val mark = Color(0x660F2E2D)
+            val hl = Color(0x26000000)
             if (pressedKey in listOf(K.UP, K.DOWN, K.LEFT, K.RIGHT)) {
                 val start = when (pressedKey) { K.RIGHT -> -45f; K.DOWN -> 45f; K.LEFT -> 135f; else -> 225f }
                 drawArc(hl, start, 90f, true)
@@ -641,10 +680,8 @@ fun DPad(u: Dp, diameter: Int) {
         Box(
             Modifier
                 .size(u * (diameter * okFrac))
-                .graphicsLayer { val s = if (pressedKey == K.OK) 0.94f else 1f; scaleX = s; scaleY = s }
-                .shadow(6.dp, CircleShape)
-                .clip(CircleShape)
-                .background(if (pressedKey == K.OK) BtnPressed else Btn),
+                .graphicsLayer { scaleX = okScale; scaleY = okScale }
+                .keySurface(CircleShape, pressedKey == K.OK, elevation = 12.dp),
             contentAlignment = Alignment.Center,
         ) { TextLabel("OK", u, 30, FontWeight.Normal) }
     }
@@ -661,8 +698,7 @@ fun Rocker(
     val haptic = rememberHaptic()
     val shape = RoundedCornerShape(u * 36)
     Column(
-        Modifier.width(u * 70).height(u * 150).shadow(5.dp, shape).clip(shape).background(Btn)
-            .border(1.dp, Color(0x22FFFFFF), shape),
+        Modifier.width(u * 70).height(u * 150).keySurface(shape, false),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -670,7 +706,7 @@ fun Rocker(
                 .pressKey(true, { pressed = if (it) 1 else 0 }, { _, _ -> up() }, haptic),
             contentAlignment = Alignment.Center,
         ) { top() }
-        Text(label, color = Label, fontSize = sp(u, 15), fontWeight = FontWeight.SemiBold)
+        Text(label, color = Fx.Sub, fontSize = sp(u, 13), fontWeight = FontWeight.Bold, letterSpacing = sp(u, 1))
         Box(
             Modifier.fillMaxWidth().weight(1f).background(if (pressed == 2) BtnPressed else Color.Transparent)
                 .pressKey(true, { pressed = if (it) 2 else 0 }, { _, _ -> down() }, haptic),
@@ -688,7 +724,7 @@ fun AppPill(u: Dp, text: String, color: Color, weight: FontWeight, dot: Color? =
     Row(
         Modifier.width(u * 136).height(u * 44)
             .graphicsLayer { val s = if (pressed) 0.95f else 1f; scaleX = s; scaleY = s }
-            .shadow(4.dp, shape).clip(shape).background(if (pressed) Color(0xFFD9D9D6) else Pill)
+            .keySurface(shape, pressed)
             .pressKey(false, { pressed = it }, { _, _ -> fire() }, haptic),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -838,7 +874,8 @@ fun SetupScreen(repairHost: String?, onDone: () -> Unit, onCancel: (() -> Unit)?
         Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Control Flow", color = Turq, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text("Control Flow", color = Label, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.width(44.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Turq))
         when (step) {
             0 -> {
                 Text("Elegí tu Flowbox", color = Label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -852,7 +889,7 @@ fun SetupScreen(repairHost: String?, onDone: () -> Unit, onCancel: (() -> Unit)?
                 }
                 for (d in devices) {
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Body).clickable { begin(d) }.padding(16.dp)
+                        Modifier.fillMaxWidth().cardSurface(RoundedCornerShape(22.dp), 12.dp).clickable { begin(d) }.padding(18.dp)
                     ) {
                         Text(d.name, color = Label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Text(d.host, color = Color(0xFF9A9A9A), fontSize = 13.sp)
@@ -913,19 +950,25 @@ fun SetupScreen(repairHost: String?, onDone: () -> Unit, onCancel: (() -> Unit)?
 
 /* ---------------- Tele Samsung: botón para prenderla por Wi-Fi ---------------- */
 
-/** Botón redondo arriba a la izquierda. Tocar = prender la tele. Mantener = configurar. */
+/** Botón redondo arriba a la izquierda. Tocar = prender / apagar la tele. Mantener = configurar. */
 @Composable
 private fun TvButton() {
     val ctx = LocalContext.current
     val tv by Tv.saved.collectAsState()
+    val on by Tv.isOn.collectAsState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val view = LocalView.current
     var pressed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    // estado de la tele cada pocos segundos mientras la app está abierta
+    LaunchedEffect(tv) { while (tv != null) { if (!busy) Tv.refresh(); delay(4000) } }
+    val sc = pressScale(pressed)
+    val lit by androidx.compose.animation.core.animateFloatAsState(if (on == true) 1f else 0f, label = "tvlit")
     Box(
-        Modifier.size(38.dp)
-            .graphicsLayer { val s = if (pressed) 0.92f else 1f; scaleX = s; scaleY = s }
-            .clip(CircleShape).background(if (pressed) BtnPressed else Body)
+        Modifier.size(46.dp)
+            .graphicsLayer { scaleX = sc; scaleY = sc }
+            .glow(Turq, lit * 0.9f, 1.25f)
+            .keySurface(CircleShape, pressed)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = { pressed = true; tryAwaitRelease(); pressed = false },
@@ -934,13 +977,15 @@ private fun TvButton() {
                         if (Tv.saved.value == null) { UiState.showTv = true; return@detectTapGestures }
                         if (busy) return@detectTapGestures
                         busy = true
-                        android.widget.Toast.makeText(ctx, "Prendiendo la tele…", android.widget.Toast.LENGTH_SHORT).show()
                         scope.launch {
-                            val ok = Tv.powerOn()
+                            val wasOn = Tv.refresh() == true
+                            android.widget.Toast.makeText(ctx, if (wasOn) "Apagando la tele…" else "Prendiendo la tele…", android.widget.Toast.LENGTH_SHORT).show()
+                            val ok = if (wasOn) Tv.powerOff() else Tv.powerOn()
                             busy = false
-                            android.widget.Toast.makeText(
+                            if (!ok) android.widget.Toast.makeText(
                                 ctx,
-                                if (ok) "✓ Tele prendida" else "Mandé la orden. Si no se prendió, mantené apretado el botón TV para revisar.",
+                                if (wasOn) "No se apagó. Mantené apretado el botón TV y tocá Guardar con la tele prendida para vincularla."
+                                else "Mandé la orden. Si no se prendió, mantené apretado el botón TV para revisar.",
                                 android.widget.Toast.LENGTH_LONG,
                             ).show()
                         }
@@ -951,11 +996,11 @@ private fun TvButton() {
         contentAlignment = Alignment.Center,
     ) {
         if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Turq, strokeWidth = 2.dp)
-        else Canvas(Modifier.size(20.dp)) {
-            val c = if (tv == null) Color(0xFF8A8A8A) else Label
+        else Canvas(Modifier.size(21.dp)) {
+            val c = when { tv == null -> Fx.Sub.copy(alpha = 0.6f); on == true -> Turq; else -> Label }
             val w = size.width; val h = size.height
             drawRoundRect(c, topLeft = Offset(w * 0.04f, h * 0.12f), size = androidx.compose.ui.geometry.Size(w * 0.92f, h * 0.62f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.1f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.1f))
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.12f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.1f))
             drawLine(c, Offset(w * 0.3f, h * 0.9f), Offset(w * 0.7f, h * 0.9f), strokeWidth = w * 0.1f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
             drawLine(c, Offset(w * 0.5f, h * 0.74f), Offset(w * 0.5f, h * 0.9f), strokeWidth = w * 0.1f)
         }
@@ -984,7 +1029,7 @@ private fun TvDialog(onClose: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "Este botón prende la tele por Wi-Fi.\n\n" +
+                    "Este botón prende y apaga la tele por Wi-Fi.\n\n" +
                         "1. En la tele activá: Configuración → General → Red → Configuración experta → «Encender con dispositivo móvil».\n" +
                         "2. Con la tele PRENDIDA y en el mismo Wi-Fi que el celular, tocá «Buscar mi tele».",
                     color = Color(0xFFBBBBBB), fontSize = 13.sp,

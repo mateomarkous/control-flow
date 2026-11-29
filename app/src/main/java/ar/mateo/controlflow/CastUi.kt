@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -71,12 +72,12 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
-private val CBg = Color(0xFF232427)
-private val CBgDark = Color(0xFF1A1B1D)
-private val CTurq = Color(0xFF6DD3CF)
-private val CTurqPressed = Color(0xFF52B8B4)
-private val CLabel = Color(0xFFEDEDED)
-private val CGrey = Color(0xFF9A9A9A)
+private val CBg = Fx.CardTop
+private val CBgDark = Fx.Card
+private val CTurq = Fx.Turq
+private val CTurqPressed = Fx.TurqDeep
+private val CLabel = Fx.Text
+private val CGrey = Fx.Sub
 
 /** Controller for the Chromecast tab. Only connected while the tab is on screen. */
 object CastCtl {
@@ -210,24 +211,23 @@ fun CastRemote(st: CastState, onChange: () -> Unit) {
 
     // Everything fits on one screen: the picture takes whatever height is left.
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(36.dp))
-            .background(Brush.verticalGradient(listOf(CBg, CBgDark)))
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+        Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp)
+            .cardSurface(RoundedCornerShape(36.dp))
+            .padding(horizontal = 20.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Device header
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val dot = when (st.conn) {
-                Conn.Connected -> Color(0xFF39D27A)
-                Conn.Connecting, Conn.Idle -> Color(0xFFF2B33D)
-                else -> Color(0xFFEF5350)
+                Conn.Connected -> Fx.Green
+                Conn.Connecting, Conn.Idle -> Fx.Amber
+                else -> Fx.Red
             }
-            Box(Modifier.size(11.dp).clip(CircleShape).background(dot))
+            Box(Modifier.size(20.dp).glow(dot, spread = 1.1f), contentAlignment = Alignment.Center) { Box(Modifier.size(10.dp).clip(CircleShape).background(dot)) }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(CastCtl.name ?: "Chromecast", color = CLabel, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(CastCtl.name ?: "Chromecast", color = CLabel, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val sub = when (val c = st.conn) {
                     Conn.Connected -> "Conectado"
                     Conn.Connecting, Conn.Idle -> "Conectando…"
@@ -238,29 +238,32 @@ fun CastRemote(st: CastState, onChange: () -> Unit) {
             }
             if (st.appName != null) {
                 Box(
-                    Modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, Color(0xFF4A4C51), RoundedCornerShape(14.dp))
-                        .clickable { CastCtl.stopApp() }.padding(horizontal = 10.dp, vertical = 6.dp)
+                    Modifier.keySurface(RoundedCornerShape(16.dp), false, elevation = 6.dp)
+                        .clickable { CastCtl.stopApp() }.padding(horizontal = 12.dp, vertical = 8.dp)
                 ) { Text("■ Cortar", color = CLabel, fontSize = 13.sp) }
                 Spacer(Modifier.width(6.dp))
             }
-            TextButton(onClick = onChange) { Text("Cambiar", color = CTurq) }
+            TextButton(onClick = onChange) { Text("Cambiar", color = CTurq, fontWeight = FontWeight.SemiBold) }
         }
 
         // Picture (flexible height)
         val img = rememberImage(m?.image)
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Box(
-                Modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(18.dp)).background(Color(0xFF111214)),
+                Modifier.aspectRatio(16f / 9f)
+                    .shadow(16.dp, RoundedCornerShape(24.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                    .clip(RoundedCornerShape(24.dp)).background(Brush.verticalGradient(listOf(Fx.Key, Color(0xFF0E0F10))))
+                    .border(1.dp, Fx.CardEdge, RoundedCornerShape(24.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else Text(st.appName ?: "Nada en reproducción", color = Color(0xFF55575C), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                else Text(st.appName ?: "Nada en reproducción", color = Fx.Sub, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
         // Title
         Column(Modifier.fillMaxWidth()) {
-            Text(st.appName?.uppercase() ?: "", color = CTurq, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(st.appName?.uppercase() ?: "", color = CTurq, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
             Text(
                 m?.title ?: when {
                     st.conn != Conn.Connected -> " "
@@ -268,7 +271,7 @@ fun CastRemote(st: CastState, onChange: () -> Unit) {
                     !st.controllable -> "Esta app no se puede controlar desde acá"
                     else -> "Esperando que empiece la reproducción…"
                 },
-                color = CLabel, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = CLabel, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             if (m?.subtitle != null) Text(m.subtitle, color = CGrey, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -284,7 +287,7 @@ fun CastRemote(st: CastState, onChange: () -> Unit) {
                     onValueChange = { dragging = true; dragValue = it },
                     onValueChangeFinished = { CastCtl.seekTo(dragValue * m.duration); dragging = false },
                     modifier = Modifier.height(28.dp),
-                    colors = SliderDefaults.colors(thumbColor = CTurq, activeTrackColor = CTurq, inactiveTrackColor = Color(0xFF3A3B3F)),
+                    colors = SliderDefaults.colors(thumbColor = CTurq, activeTrackColor = CTurq, inactiveTrackColor = Fx.KeyTop),
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(fmt(if (dragging) dragValue * m.duration else pos), color = CGrey, fontSize = 12.sp)
@@ -301,7 +304,7 @@ fun CastRemote(st: CastState, onChange: () -> Unit) {
             val playing = m?.state == "PLAYING" || m?.state == "BUFFERING"
             RoundKey(u, 84, bg = CTurq, bgPressed = CTurqPressed, onFire = { CastCtl.playPause() }) {
                 Canvas(Modifier.size(30.dp)) {
-                    val c = Color(0xFF16302F)
+                    val c = Fx.OnTurq
                     if (playing) {
                         val w = size.width * 0.28f
                         drawRect(c, Offset(size.width * 0.12f, 0f), androidx.compose.ui.geometry.Size(w, size.height))
@@ -328,7 +331,7 @@ fun CastRemote(st: CastState, onChange: () -> Unit) {
                     onValueChange = { volDrag = it },
                     onValueChangeFinished = { volDrag?.let { CastCtl.setVolume(it.toDouble()) }; volDrag = null },
                     modifier = Modifier.weight(1f).padding(horizontal = 6.dp).height(28.dp),
-                    colors = SliderDefaults.colors(thumbColor = CLabel, activeTrackColor = CLabel, inactiveTrackColor = Color(0xFF3A3B3F)),
+                    colors = SliderDefaults.colors(thumbColor = CLabel, activeTrackColor = CLabel, inactiveTrackColor = Fx.KeyTop),
                 )
                 RoundKey(u, 40, repeat = true, onFire = { CastCtl.volumeStep(0.05) }) { Text("+", color = CLabel, fontSize = 20.sp) }
                 Spacer(Modifier.width(6.dp))
@@ -363,14 +366,14 @@ fun CastRemote(st: CastState, onChange: () -> Unit) {
 @Composable
 private fun Chip(text: String, onClick: () -> Unit) {
     Box(
-        Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF2E3034)).clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+        Modifier.keySurface(RoundedCornerShape(18.dp), false, elevation = 6.dp).clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 10.dp)
     ) { Text(text, color = CLabel, fontSize = 13.sp, maxLines = 1) }
 }
 
 @Composable
 private fun TrackIcon(next: Boolean, dim: Boolean) = Canvas(Modifier.size(20.dp)) {
-    val col = if (dim) Color(0xFF66686D) else CLabel
+    val col = if (dim) Fx.Sub.copy(alpha = 0.5f) else CLabel
     val p = Path()
     if (next) { p.moveTo(0f, 0f); p.lineTo(size.width * 0.75f, size.height / 2); p.lineTo(0f, size.height); p.close() }
     else { p.moveTo(size.width, 0f); p.lineTo(size.width * 0.25f, size.height / 2); p.lineTo(size.width, size.height); p.close() }
@@ -381,7 +384,7 @@ private fun TrackIcon(next: Boolean, dim: Boolean) = Canvas(Modifier.size(20.dp)
 
 @Composable
 private fun SkipLabel(n: String, back: Boolean, dim: Boolean) {
-    val col = if (dim) Color(0xFF66686D) else CLabel
+    val col = if (dim) Fx.Sub.copy(alpha = 0.5f) else CLabel
     Box(contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(40.dp)) {
             val w = size.minDimension * 0.07f
@@ -407,8 +410,8 @@ private fun SpeakerIcon(muted: Boolean) = Canvas(Modifier.size(24.dp)) {
     drawPath(p, CLabel)
     val w = size.minDimension * 0.08f
     if (muted) {
-        drawLine(Color(0xFFEF5350), Offset(size.width * 0.68f, size.height * 0.3f), Offset(size.width, size.height * 0.7f), w, StrokeCap.Round)
-        drawLine(Color(0xFFEF5350), Offset(size.width, size.height * 0.3f), Offset(size.width * 0.68f, size.height * 0.7f), w, StrokeCap.Round)
+        drawLine(Fx.Red, Offset(size.width * 0.68f, size.height * 0.3f), Offset(size.width, size.height * 0.7f), w, StrokeCap.Round)
+        drawLine(Fx.Red, Offset(size.width, size.height * 0.3f), Offset(size.width * 0.68f, size.height * 0.7f), w, StrokeCap.Round)
     } else {
         drawArc(CLabel, -45f, 90f, false, Offset(size.width * 0.45f, size.height * 0.25f), androidx.compose.ui.geometry.Size(size.width * 0.4f, size.height * 0.5f), style = Stroke(w, cap = StrokeCap.Round))
     }
@@ -437,9 +440,9 @@ fun CastPicker(onPicked: () -> Unit, onCancel: (() -> Unit)?) {
         }
         for (d in devices) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CBg)
-                    .border(1.dp, if (d.host == CastCtl.host) CTurq else Color.Transparent, RoundedCornerShape(16.dp))
-                    .clickable { CastCtl.choose(d.host, d.name); onPicked() }.padding(16.dp)
+                Modifier.fillMaxWidth().cardSurface(RoundedCornerShape(22.dp), 12.dp)
+                    .border(1.dp, if (d.host == CastCtl.host) CTurq else Color.Transparent, RoundedCornerShape(22.dp))
+                    .clickable { CastCtl.choose(d.host, d.name); onPicked() }.padding(18.dp)
             ) {
                 Text(d.name, color = CLabel, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(d.host, color = CGrey, fontSize = 13.sp)
