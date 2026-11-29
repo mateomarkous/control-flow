@@ -288,7 +288,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
     val shortcuts by Ctl.shortcuts.collectAsState()
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp)) {
         // Fixed rows are sized in "units"; the D-pad takes all the height that is left.
-        val fixedH = 690f
+        val fixedH = 702f
         val u = min(maxHeight.value / (fixedH + 230f), maxWidth.value / 370f).dp
         Column(
             Modifier
@@ -322,6 +322,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                 val d = min(maxWidth.value * 0.80f, maxHeight.value) / u.value
                 DPad(u, d.toInt())
             }
+            Spacer(Modifier.height(u * 12)) // aire entre la rueda y el botón flow
             // Back · flow · EXIT
             Box(Modifier.fillMaxWidth().height(u * 64)) {
                 Box(Modifier.align(Alignment.TopStart).offset(x = u * 6)) {
