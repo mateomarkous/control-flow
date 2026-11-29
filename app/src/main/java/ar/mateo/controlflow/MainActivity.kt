@@ -539,21 +539,20 @@ fun ShortcutTile(u: Dp, sc: Ctl.Shortcut, modifier: Modifier, onTap: () -> Unit,
         val icon = remember(sc) { AppIcons.forShortcut(ctxI, sc) }
         val label = if (icon != null) AppIcons.cleanName(sc.name) else sc.name
         if (icon != null) {
-            // ícono real de la app (el que Android tiene de la app instalada en el celular)
+            // solo el ícono real de la app (el que Android tiene de la app instalada en el celular), sin nombre
             androidx.compose.foundation.Image(
-                bitmap = icon, contentDescription = null,
-                modifier = Modifier.size(u * 22).clip(RoundedCornerShape(u * 6)),
+                bitmap = icon, contentDescription = label,
+                modifier = Modifier.size(u * 30).clip(RoundedCornerShape(u * 8)),
             )
-            Spacer(Modifier.width(u * 7))
         } else {
             Box(Modifier.size(u * 7).clip(CircleShape).background(dot))
             Spacer(Modifier.width(u * 6))
+            Text(
+                label, color = Label,
+                fontSize = sp(u, if (label.length > 8) 11 else 14), fontWeight = FontWeight.SemiBold, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
         }
-        Text(
-            label, color = Label,
-            fontSize = sp(u, if (label.length > 8) 11 else 14), fontWeight = FontWeight.SemiBold, maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        )
     }
 }
 
