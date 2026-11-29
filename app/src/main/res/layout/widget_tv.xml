@@ -31,13 +31,13 @@
             android:layout_width="18dp"
             android:layout_height="18dp"
             android:layout_marginEnd="6dp"
-            android:src="@drawable/ic_play_dark" />
+            android:src="@drawable/ic_remote_dark" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
-            android:text="Ver tele"
+            android:text="Control"
             android:textColor="#FF0F2E2D"
             android:textSize="15sp"
             android:textStyle="bold" />

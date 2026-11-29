@@ -13,7 +13,7 @@ import android.widget.RemoteViews
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Widget para la pantalla de inicio: «Ver tele» y prender / apagar la tele sin abrir la app. */
+/** Widget para la pantalla de inicio: abrir el control y prender / apagar la tele sin abrir la app. */
 class TvWidget : AppWidgetProvider() {
     companion object {
         private const val A_WATCH = "ar.mateo.controlflow.W_WATCH"
@@ -24,12 +24,10 @@ class TvWidget : AppWidgetProvider() {
                 ctx, code, Intent(ctx, TvWidget::class.java).setAction(action),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            setOnClickPendingIntent(R.id.w_watch, pi(A_WATCH, 1))
+            val open = PendingIntent.getActivity(ctx, 3, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            setOnClickPendingIntent(R.id.w_watch, open)
             setOnClickPendingIntent(R.id.w_power, pi(A_POWER, 2))
-            setOnClickPendingIntent(
-                R.id.w_open,
-                PendingIntent.getActivity(ctx, 3, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
-            )
+            setOnClickPendingIntent(R.id.w_open, open)
         }
 
         fun refreshAll(ctx: Context) {
@@ -74,64 +72,19 @@ private fun TileService.openApp() {
     }
 }
 
-/** Acceso rápido «Tele»: prende / apaga, y muestra si está prendida. */
-class TvTile : TileService() {
-    private fun render(on: Boolean?, busy: String? = null) {
-        val t = qsTile ?: return
-        val configured = Tv.saved.value != null
-        t.label = "Tele"
-        t.state = if (configured && on == true) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        if (Build.VERSION.SDK_INT >= 29) t.subtitle = busy ?: when {
-            !configured -> "Configurar"
-            on == true -> "Prendida"
-            on == false -> "Apagada"
-            else -> ""
-        }
-        t.updateTile()
-    }
-
+/** Acceso rápido «Control Flow» (como el de Google TV): abre el control directamente. */
+class ControlTile : TileService() {
     override fun onStartListening() {
         super.onStartListening()
-        Tv.init(this)
-        render(Tv.isOn.value)
-        AppScope.launch { render(Tv.refresh()) }
-    }
-
-    override fun onClick() {
-        super.onClick()
-        Tv.init(this)
-        if (Tv.saved.value == null) { openApp(); return }
-        val wasOn = Tv.isOn.value == true
-        render(Tv.isOn.value, if (wasOn) "Apagando…" else "Prendiendo…")
-        AppScope.launch {
-            val msg = Scenes.togglePower(this@TvTile)
-            render(Tv.isOn.value)
-            Scenes.toast(this@TvTile, msg)
-        }
-    }
-}
-
-/** Acceso rápido «Ver tele»: prende la tele y abre Flow. */
-class WatchTile : TileService() {
-    private fun render(busy: String? = null) {
         val t = qsTile ?: return
-        t.label = "Ver tele"
-        t.state = if (busy != null) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        if (Build.VERSION.SDK_INT >= 29) t.subtitle = busy ?: "Tele + Flow"
+        t.label = "Control Flow"
+        t.state = Tile.STATE_INACTIVE
+        if (Build.VERSION.SDK_INT >= 29) t.subtitle = "Abrir control"
         t.updateTile()
     }
 
-    override fun onStartListening() { super.onStartListening(); render() }
-
     override fun onClick() {
         super.onClick()
-        Ctl.init(this); Tv.init(this)
-        if (Ctl.host == null && Tv.saved.value == null) { openApp(); return }
-        render("Prendiendo…")
-        AppScope.launch {
-            val msg = Scenes.watchTv(this@WatchTile)
-            render()
-            Scenes.toast(this@WatchTile, msg)
-        }
+        openApp()
     }
 }
