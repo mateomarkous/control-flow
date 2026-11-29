@@ -288,7 +288,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
     val shortcuts by Ctl.shortcuts.collectAsState()
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp)) {
         // Fixed rows are sized in "units"; the D-pad takes all the height that is left.
-        val fixedH = 740f
+        val fixedH = 690f
         val u = min(maxHeight.value / (fixedH + 230f), maxWidth.value / 370f).dp
         Column(
             Modifier
@@ -297,9 +297,6 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                 .padding(horizontal = u * 20, vertical = u * 16),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // En pantalla · Ver tele
-            NowRow(u, conn)
-            Spacer(Modifier.height(u * 12))
             // MODE · LAST · keyboard · GUIDE · power
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 RoundKey(u, 54, onFire = { Ctl.key(K.TV_INPUT) }) { TextLabel("MODE", u, 12) }
