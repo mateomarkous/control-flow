@@ -281,6 +281,9 @@ fun FlowTab() {
 @Composable
 fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
     var showKeyboard by remember { mutableStateOf(false) }
+    var powerBusy by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var editIndex by remember { mutableStateOf<Int?>(null) } // -1 = new shortcut
     val shortcuts by Ctl.shortcuts.collectAsState()
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp)) {
@@ -303,7 +306,19 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                 RoundKey(u, 54, onFire = { Ctl.key(K.LAST) }) { TextLabel("LAST", u, 13) }
                 RoundKey(u, 54, onFire = { showKeyboard = true }) { KeyboardIcon(u) }
                 RoundKey(u, 54, onFire = { Ctl.key(K.GUIDE) }) { TextLabel("GUIDE", u, 12) }
-                RoundKey(u, 54, onFire = { Ctl.key(K.POWER) }) { PowerIcon(u) }
+                RoundKey(u, 54, onFire = {
+                    // Prende / apaga el deco y la tele juntos (primero el deco, después la tele)
+                    if (!powerBusy) {
+                        powerBusy = true
+                        val both = Tv.saved.value != null
+                        if (both) android.widget.Toast.makeText(ctx, "Deco y tele…", android.widget.Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            val msg = Scenes.powerAll(ctx)
+                            powerBusy = false
+                            Scenes.toast(ctx, msg)
+                        }
+                    }
+                }) { if (powerBusy) CircularProgressIndicator(Modifier.size(u * 20), color = Turq, strokeWidth = 2.dp) else PowerIcon(u) }
             }
             // D-pad: as big as the remaining space allows
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(vertical = u * 8), contentAlignment = Alignment.Center) {

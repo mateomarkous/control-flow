@@ -46,6 +46,53 @@ object Scenes {
         }
     }
 
+    /**
+     * Botón de encendido del control: prende o apaga el deco Y la tele juntos.
+     * Primero el deco, después la tele. Devuelve un aviso o null si salió bien.
+     */
+    suspend fun powerAll(ctx: Context): String? {
+        Ctl.init(ctx); Tv.init(ctx)
+        val hasTv = Tv.saved.value != null
+        val connected = Ctl.ensureConnected(8_000)
+        if (!hasTv) { // sin tele configurada: el botón funciona como siempre
+            if (connected) Ctl.key(K.POWER)
+            return if (connected) null else "No pude conectar con el deco."
+        }
+        val tvOn = Tv.refresh() == true
+        val box = Ctl.boxOn.value
+        val turnOff = tvOn || box == true
+        if (turnOff) {
+            if (connected && box != false) {
+                Ctl.key(K_SLEEP)
+                delay(1500)
+                if (Ctl.boxOn.value == true) Ctl.key(K.POWER) // por si el deco no entiende "dormir"
+                delay(800)
+            }
+            val ok = Tv.powerOff()
+            return when {
+                !connected && !ok -> "No pude apagar ni el deco ni la tele."
+                !connected -> "Apagué la tele, pero no pude conectar con el deco."
+                !ok -> "Apagué el deco, pero la tele no se apagó."
+                else -> null
+            }
+        } else {
+            if (connected) {
+                Ctl.key(K_WAKEUP)
+                delay(1200)
+                if (Ctl.boxOn.value == false) Ctl.key(K.POWER)
+            }
+            val ok = Tv.powerOn()
+            return when {
+                !connected && !ok -> "No pude prender ni el deco ni la tele."
+                !connected -> "Prendí la tele, pero no pude conectar con el deco."
+                !ok -> "Prendí el deco, pero la tele no se prendió."
+                else -> null
+            }
+        }
+    }
+    private const val K_SLEEP = 223
+    private const val K_WAKEUP = 224
+
     /** Prende o apaga la tele según cómo esté. */
     suspend fun togglePower(ctx: Context): String? {
         Tv.init(ctx)

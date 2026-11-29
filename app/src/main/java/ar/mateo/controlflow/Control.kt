@@ -63,6 +63,8 @@ object Ctl {
     val conn = MutableStateFlow<Conn>(Conn.Idle)
     /** Package of the app currently on the TV (reported by the box), e.g. "com.netflix.ninja". */
     val currentApp = MutableStateFlow<String?>(null)
+    /** ¿El deco está prendido? (lo informa el propio deco). null = no se sabe. */
+    val boxOn = MutableStateFlow<Boolean?>(null)
     private var session: RemoteSession? = null
     private var foreground = false
     private var pairing: Pairing? = null
@@ -140,7 +142,7 @@ object Ctl {
                 if (fails >= 2) relocate()
                 if (keepAlive()) main.postDelayed({ if (keepAlive() && conn.value is Conn.Error) connect() }, 2500)
             }
-        }, { pkg -> currentApp.value = pkg })
+        }, { pkg -> currentApp.value = pkg }, { on -> boxOn.value = on })
         session = s
         s.start()
     }
