@@ -105,7 +105,11 @@ object Ctl {
     }
 
     /** Después de usarlo desde el widget o un acceso rápido, corta la conexión si nadie la necesita. */
-    fun releaseLater() { main.postDelayed({ if (!keepAlive()) disconnect() }, 30_000) }
+    @Volatile private var lastRemoteUse = 0L
+    fun releaseLater() {
+        lastRemoteUse = System.currentTimeMillis()
+        main.postDelayed({ if (!keepAlive() && System.currentTimeMillis() - lastRemoteUse >= 29_000) disconnect() }, 30_000)
+    }
 
     // ---- Reconexión automática: si el router le cambió la IP al deco, lo busca de nuevo por la red ----
     @Volatile private var fails = 0

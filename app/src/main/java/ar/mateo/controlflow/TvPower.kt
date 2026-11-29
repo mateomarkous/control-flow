@@ -57,8 +57,8 @@ object Tv {
         app = ctx.applicationContext
         val ip = prefs.getString("ip", null); val mac = prefs.getString("mac", null)
         if (!ip.isNullOrBlank() && !mac.isNullOrBlank()) saved.value = Found(ip, prefs.getString("name", "Tele Samsung") ?: "Tele Samsung", mac)
-        // El widget del botón de encendido se pinta turquesa cuando la tele está prendida
-        AppScope.launch { isOn.collect { PowerWidget.refreshAll(app) } }
+        // Los widgets se repintan (botón turquesa y estado) cuando cambia el estado de la tele
+        AppScope.launch { isOn.collect { TvWidget.refreshAll(app); PowerWidget.refreshAll(app); BigWidget.refreshAll(app) } }
     }
 
     fun save(f: Found) {
