@@ -6,6 +6,8 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
@@ -86,15 +88,58 @@ object Ctl {
         return Tls.context(ks, CertStore.PASS).also { ssl = it }
     }
 
-    fun onStart() { foreground = true; connect() }
-    fun onStop() { foreground = false; disconnect() }
+    val isForeground get() = foreground
+    private fun keepAlive() = foreground || FlowService.running
+
+    fun onStart() { foreground = true; if (conn.value != Conn.Connected && conn.value != Conn.Connecting) connect() }
+    fun onStop() { foreground = false; if (!FlowService.running) disconnect() }
+
+    /** Conecta (si hace falta) y espera hasta [timeoutMs] a que quede conectado. */
+    suspend fun ensureConnected(timeoutMs: Long): Boolean {
+        if (host == null) return false
+        if (conn.value == Conn.Connected) return true
+        if (conn.value != Conn.Connecting) connect()
+        return withTimeoutOrNull(timeoutMs) { conn.first { it == Conn.Connected } } != null
+    }
+
+    /** Después de usarlo desde el widget o un acceso rápido, corta la conexión si nadie la necesita. */
+    fun releaseLater() { main.postDelayed({ if (!keepAlive()) disconnect() }, 30_000) }
+
+    // ---- Reconexión automática: si el router le cambió la IP al deco, lo busca de nuevo por la red ----
+    @Volatile private var fails = 0
+    @Volatile private var relocating = false
+    @Volatile private var lastRelocate = 0L
+
+    private fun relocate() {
+        if (relocating || System.currentTimeMillis() - lastRelocate < 45_000) return
+        relocating = true; lastRelocate = System.currentTimeMillis()
+        main.post {
+            val d = try { Discovery(app) } catch (_: Exception) { relocating = false; return@post }
+            d.start()
+            main.postDelayed({
+                val list = d.devices.value
+                d.stop(); relocating = false
+                val name = boxName
+                val found = list.firstOrNull { name != null && it.name == name } ?: list.singleOrNull()
+                if (found != null && found.host != host) {
+                    host = found.host; fails = 0
+                    connect()
+                }
+            }, 6000)
+        }
+    }
 
     fun connect() {
         val h = host ?: return
         session?.close()
         val s = RemoteSession(h, { sslContext() }, { st ->
             conn.value = st
-            if (st is Conn.Error && foreground) main.postDelayed({ if (foreground && conn.value is Conn.Error) connect() }, 2500)
+            if (st == Conn.Connected) fails = 0
+            if (st is Conn.Error) {
+                fails++
+                if (fails >= 2) relocate()
+                if (keepAlive()) main.postDelayed({ if (keepAlive() && conn.value is Conn.Error) connect() }, 2500)
+            }
         }, { pkg -> currentApp.value = pkg })
         session = s
         s.start()

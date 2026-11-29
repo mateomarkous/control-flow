@@ -10,6 +10,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -125,7 +128,7 @@ class MainActivity : ComponentActivity() {
         setContent { AppRoot() }
     }
 
-    override fun onStart() { super.onStart(); Ctl.onStart(); CastCtl.onStart() }
+    override fun onStart() { super.onStart(); Ctl.onStart(); CastCtl.onStart(); FlowService.start(this) }
     override fun onStop() { super.onStop(); Ctl.onStop(); CastCtl.onStop() }
 
     /** The phone's volume buttons control the TV (Flow tab) or the Chromecast (Chromecast tab). */
@@ -164,6 +167,16 @@ fun AppRoot() {
     val prefs = remember { ctx.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE) }
     var tab by remember { mutableStateOf(prefs.getInt("tab", 0)) }
     UiState.tab = tab
+    // Permiso de notificaciones (controles en la notificación y la pantalla bloqueada)
+    val askNotif = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { ok -> if (ok) FlowService.start(ctx) }
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) askNotif.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Turq, onPrimary = Fx.OnTurq, secondary = Turq, onSecondary = Fx.OnTurq,
@@ -272,7 +285,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
     val shortcuts by Ctl.shortcuts.collectAsState()
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp)) {
         // Fixed rows are sized in "units"; the D-pad takes all the height that is left.
-        val fixedH = 690f
+        val fixedH = 740f
         val u = min(maxHeight.value / (fixedH + 230f), maxWidth.value / 370f).dp
         Column(
             Modifier
@@ -281,6 +294,9 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                 .padding(horizontal = u * 20, vertical = u * 16),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // En pantalla · Ver tele
+            NowRow(u, conn)
+            Spacer(Modifier.height(u * 12))
             // MODE · LAST · keyboard · GUIDE · power
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 RoundKey(u, 54, onFire = { Ctl.key(K.TV_INPUT) }) { TextLabel("MODE", u, 12) }
@@ -355,6 +371,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
             onDismissRequest = { UiState.showFlowInfo = false },
             title = { Text("Conexión") },
             text = {
+                Column {
                 Text(
                     "Deco: ${Ctl.boxName ?: "Flowbox"} (${Ctl.host ?: "-"})\nEstado: " + when (conn) {
                         Conn.Connected -> "conectado"
@@ -362,12 +379,98 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                         Conn.Idle -> "desconectado"
                         Conn.NeedPairing -> "hay que vincular de nuevo"
                         is Conn.Error -> "error: ${conn.msg}"
-                    } + (current?.let { "\nApp en pantalla: $it" } ?: "")
+                    } + (current?.let { "\nEn pantalla: ${Scenes.appLabel(it)}" } ?: "")
                 )
+                    val ctxN = LocalContext.current
+                    var notifOn by remember { mutableStateOf(FlowService.enabled(ctxN)) }
+                    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Control en la notificación", color = Label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Pausa, canal y volumen con la pantalla bloqueada", color = Fx.Sub, fontSize = 12.sp)
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = notifOn,
+                            onCheckedChange = { notifOn = it; FlowService.setEnabled(ctxN, it) },
+                            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Turq, checkedThumbColor = Fx.OnTurq),
+                        )
+                    }
+                }
             },
             confirmButton = { TextButton(onClick = { UiState.showFlowInfo = false; Ctl.connect() }) { Text("Reconectar") } },
             dismissButton = { TextButton(onClick = { UiState.showFlowInfo = false; onSetup() }) { Text("Cambiar deco / vincular") } },
         )
+    }
+}
+
+/** Fila de arriba del control: qué hay en pantalla en la tele + botón «Ver tele» (prende la tele y abre Flow). */
+@Composable
+private fun NowRow(u: Dp, conn: Conn) {
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val cur by Ctl.currentApp.collectAsState()
+    val tv by Tv.saved.collectAsState()
+    val tvOn by Tv.isOn.collectAsState()
+    var busy by remember { mutableStateOf(false) }
+    val off = tv != null && tvOn == false
+    val label = when {
+        off -> "Tele apagada"
+        conn != Conn.Connected -> "Conectando con el deco…"
+        cur != null -> Scenes.appLabel(cur) ?: "Flow"
+        else -> "Flow"
+    }
+    val live = !off && conn == Conn.Connected
+    Row(Modifier.fillMaxWidth().height(u * 40), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50)).background(Color(0x0DFFFFFF))
+                .border(1.dp, Fx.Line, RoundedCornerShape(50)).padding(horizontal = u * 14),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(u * 16).glow(if (live) Turq else Fx.Sub, if (live) 1f else 0f, 1.1f), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(u * 7).clip(CircleShape).background(if (live) Turq else Fx.Sub))
+            }
+            Spacer(Modifier.width(u * 8))
+            Column {
+                Text(if (live) "EN PANTALLA" else "ESTADO", color = Fx.Sub, fontSize = sp(u, 9), fontWeight = FontWeight.Bold, letterSpacing = sp(u, 1))
+                androidx.compose.animation.AnimatedContent(label, label = "now") { t ->
+                    Text(t, color = Label, fontSize = sp(u, 14), fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Spacer(Modifier.width(u * 10))
+        var pressed by remember { mutableStateOf(false) }
+        val sc = pressScale(pressed, 0.94f)
+        val shape = RoundedCornerShape(50)
+        Row(
+            Modifier.fillMaxHeight()
+                .graphicsLayer { scaleX = sc; scaleY = sc }
+                .glow(Turq, if (pressed) 0.3f else 0.6f, 0.9f)
+                .keySurface(shape, pressed, top = Fx.TurqTop, bottom = Fx.TurqDeep, pressedColor = Fx.TurqDeep, elevation = 8.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                        onTap = {
+                            if (busy) return@detectTapGestures
+                            busy = true
+                            scope.launch {
+                                val msg = Scenes.watchTv(ctx)
+                                busy = false
+                                Scenes.toast(ctx, msg)
+                            }
+                        },
+                    )
+                }
+                .padding(horizontal = u * 16),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (busy) CircularProgressIndicator(Modifier.size(u * 16), color = Fx.OnTurq, strokeWidth = 2.dp)
+            else Canvas(Modifier.size(u * 12)) {
+                val p = Path(); p.moveTo(size.width * 0.1f, 0f); p.lineTo(size.width, size.height / 2); p.lineTo(size.width * 0.1f, size.height); p.close()
+                drawPath(p, Fx.OnTurq)
+            }
+            Spacer(Modifier.width(u * 8))
+            Text(if (busy) "Prendiendo…" else "Ver tele", color = Fx.OnTurq, fontSize = sp(u, 14), fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -620,6 +723,7 @@ fun StatusKey(u: Dp, conn: Conn, onClick: () -> Unit) {
 @Composable
 fun DPad(u: Dp, diameter: Int) {
     var pressedKey by remember { mutableStateOf(0) }
+    var swiping by remember { mutableStateOf(false) }
     val haptic = rememberHaptic()
     val okFrac = 0.44f // OK button diameter relative to the ring
     val okScale = pressScale(pressedKey == K.OK, 0.94f)
@@ -632,25 +736,81 @@ fun DPad(u: Dp, diameter: Int) {
     Box(
         Modifier
             .size(u * diameter)
-            .glow(Turq, 0.55f, 1.18f)
+            .glow(Turq, if (swiping) 0.95f else 0.55f, 1.18f)
             .shadow(14.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(CircleShape)
             .background(Brush.verticalGradient(listOf(Fx.TurqTop, Turq, Fx.TurqDeep)))
             .border(1.dp, Brush.verticalGradient(listOf(Color(0x55FFFFFF), Color(0x00FFFFFF))), CircleShape)
             .pointerInput(Unit) {
-                detectTapGestures(onPress = { pos ->
-                    val k = keyAt(pos, size)
+                // Tocar = flecha / OK · mantener = repetir · deslizar = moverse como en un touchpad
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val k = keyAt(down.position, size)
                     pressedKey = k
-                    haptic()
-                    Ctl.key(k)
-                    if (k != K.OK) {
-                        coroutineScope {
-                            val job = launch { delay(450); while (isActive) { Ctl.key(k); delay(110) } }
-                            tryAwaitRelease(); job.cancel()
+                    val slop = viewConfiguration.touchSlop * 1.5f
+                    var lastPos = down.position
+                    val decided = withTimeoutOrNull(420L) {
+                        var r = 0
+                        while (r == 0) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id }
+                            if (ch == null || !ch.pressed) r = 1
+                            else if ((ch.position - down.position).getDistance() > slop) { lastPos = ch.position; r = 2 }
                         }
-                    } else tryAwaitRelease()
+                        r
+                    }
+                    when (decided) {
+                        1 -> { haptic(); Ctl.key(k) }
+                        2 -> {
+                            pressedKey = 0; swiping = true
+                            val step = size.width * 0.13f
+                            var acc = lastPos - down.position
+                            var prev = lastPos
+                            fun emit() {
+                                while (abs(acc.x) >= step || abs(acc.y) >= step) {
+                                    if (abs(acc.x) >= abs(acc.y)) {
+                                        val right = acc.x > 0
+                                        Ctl.key(if (right) K.RIGHT else K.LEFT)
+                                        acc = Offset(acc.x - (if (right) step else -step), acc.y)
+                                    } else {
+                                        val dn = acc.y > 0
+                                        Ctl.key(if (dn) K.DOWN else K.UP)
+                                        acc = Offset(acc.x, acc.y - (if (dn) step else -step))
+                                    }
+                                    haptic()
+                                }
+                            }
+                            emit()
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!ch.pressed) break
+                                acc += ch.position - prev
+                                prev = ch.position
+                                ch.consume()
+                                emit()
+                            }
+                            swiping = false
+                        }
+                        else -> {
+                            // sigue apretado sin moverse: repetir
+                            haptic(); Ctl.key(k)
+                            if (k == K.OK) waitForUpOrCancellation()
+                            else {
+                                var up = false
+                                while (!up) {
+                                    val released = withTimeoutOrNull(110L) {
+                                        var gone = false
+                                        while (!gone) { val ev = awaitPointerEvent(); if (ev.changes.none { it.pressed }) gone = true }
+                                        true
+                                    }
+                                    if (released == true) up = true else Ctl.key(k)
+                                }
+                            }
+                        }
+                    }
                     pressedKey = 0
-                })
+                }
             },
         contentAlignment = Alignment.Center,
     ) {

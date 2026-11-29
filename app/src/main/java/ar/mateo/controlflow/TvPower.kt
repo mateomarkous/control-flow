@@ -274,13 +274,27 @@ object Tv {
     /** Vincular con la tele PRENDIDA: la tele muestra un cartel y hay que elegir «Permitir». */
     suspend fun pair(ip: String): Boolean = remote(ip, null, 30000)
 
+    /** Si la tele cambió de IP (el router se la reasignó), la busca por su MAC y actualiza la guardada. */
+    private var lastRelocate = 0L
+    suspend fun relocate(): Boolean {
+        val tv = saved.value ?: return false
+        if (System.currentTimeMillis() - lastRelocate < 30_000) return false
+        lastRelocate = System.currentTimeMillis()
+        val f = discover().firstOrNull { it.mac.equals(tv.mac, ignoreCase = true) } ?: return false
+        if (f.ip == tv.ip) return false
+        save(tv.copy(ip = f.ip))
+        return true
+    }
+    private var misses = 0
+
     /** ¿La tele está prendida? (se actualiza mientras la app está abierta). null = no se sabe. */
     val isOn = MutableStateFlow<Boolean?>(null)
 
     /** Consulta rápida del estado (prendida / en reposo o apagada). */
     suspend fun refresh(): Boolean? {
         val tv = saved.value ?: return null.also { isOn.value = null }
-        val r = info(tv.ip, 900)
+        var r = info(tv.ip, 900)
+        if (r == null) { misses++; if (misses % 6 == 0 && relocate()) r = info(saved.value!!.ip, 900) } else misses = 0
         val on = r != null && r.on
         isOn.value = on
         return on
@@ -288,10 +302,11 @@ object Tv {
 
     /** Apaga la tele con la tecla POWER por red. Devuelve true si dejó de estar prendida. */
     suspend fun powerOff(): Boolean {
-        val tv = saved.value ?: return false
+        var tv = saved.value ?: return false
         val log = mutableListOf<String>()
         try {
-            val now = info(tv.ip, 1000)
+            var now = info(tv.ip, 1000)
+            if (now == null && relocate()) { tv = saved.value!!; now = info(tv.ip, 1000); log.add("nueva IP ${tv.ip}") }
             if (now == null || !now.on) { log.add("ya estaba apagada"); isOn.value = false; return true }
             if (!remote(tv.ip, "KEY_POWER", 4000)) { log.add("no aceptó la tecla POWER (¿falta vincular?)"); return false }
             log.add("mandé POWER")
@@ -315,7 +330,7 @@ object Tv {
      *  - Si no responde → paquete mágico (Wake-on-LAN) y, si despierta en reposo, tecla POWER.
      */
     suspend fun powerOn(): Boolean {
-        val tv = saved.value ?: return false
+        var tv = saved.value ?: return false
         val log = mutableListOf<String>()
         try {
             val now = info(tv.ip, 1000)
@@ -338,6 +353,7 @@ object Tv {
                     keySent = remote(tv.ip, "KEY_POWER", 4000) || keySent
                 }
                 if (r == null && i % 3 == 2) wake(tv)
+                if (r == null && i == 3 && relocate()) { tv = saved.value!!; log.add("nueva IP ${tv.ip}") }
             }
             log.add("no prendió")
             return false

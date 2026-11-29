@@ -129,12 +129,33 @@ object CastCtl {
 
     fun choose(h: String, n: String) { host = h; name = n; connect() }
 
+    // Reconexión automática: si el Chromecast cambió de IP, lo busca por su nombre
+    @Volatile private var fails = 0
+    @Volatile private var lastRelocate = 0L
+    private fun relocate() {
+        if (System.currentTimeMillis() - lastRelocate < 45_000) return
+        lastRelocate = System.currentTimeMillis()
+        main.post {
+            val d = try { Discovery(app, "_googlecast._tcp") } catch (_: Exception) { return@post }
+            d.start()
+            main.postDelayed({
+                val list = d.devices.value
+                d.stop()
+                val n = name
+                val found = list.firstOrNull { n != null && it.name == n } ?: list.singleOrNull()
+                if (found != null && found.host != host) { fails = 0; choose(found.host, found.name) }
+            }, 6000)
+        }
+    }
+
     fun connect() {
         val h = host ?: return
         client?.close()
         client = CastClient(h) { st ->
             state.value = st
             maybeStartService(st)
+            if (st.conn == Conn.Connected) fails = 0
+            if (st.conn is Conn.Error) { fails++; if (fails >= 2) relocate() }
             if (st.conn is Conn.Error && visible && started) {
                 main.postDelayed({ if (visible && started && state.value.conn is Conn.Error) connect() }, 3000)
             }
