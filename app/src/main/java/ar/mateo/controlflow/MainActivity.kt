@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         Ctl.init(this)
         CastCtl.init(this)
+        Tv.init(this)
         setContent { AppRoot() }
     }
 
@@ -154,6 +155,7 @@ class MainActivity : ComponentActivity() {
 object UiState {
     @Volatile var tab = 0
     var showFlowInfo by mutableStateOf(false)
+    var showTv by mutableStateOf(false)
 }
 
 @Composable
@@ -169,6 +171,7 @@ fun AppRoot() {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     if (tab == 0) FlowTab() else CastScreen()
                 }
+                if (UiState.showTv) TvDialog(onClose = { UiState.showTv = false })
             }
         }
     }
@@ -178,7 +181,7 @@ fun AppRoot() {
 private fun TabSwitch(selected: Int, onSelect: (Int) -> Unit) {
     val conn by Ctl.conn.collectAsState()
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.size(38.dp))
+        TvButton()
         Spacer(Modifier.width(10.dp))
         TabPills(selected, onSelect, Modifier.weight(1f))
         Spacer(Modifier.width(10.dp))
@@ -905,4 +908,149 @@ fun SetupScreen(repairHost: String?, onDone: () -> Unit, onCancel: (() -> Unit)?
             TextButton(onClick = onCancel) { Text("Volver al control") }
         }
     }
+}
+
+
+/* ---------------- Tele Samsung: botón para prenderla por Wi-Fi ---------------- */
+
+/** Botón redondo arriba a la izquierda. Tocar = prender la tele. Mantener = configurar. */
+@Composable
+private fun TvButton() {
+    val ctx = LocalContext.current
+    val tv by Tv.saved.collectAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val view = LocalView.current
+    var pressed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    Box(
+        Modifier.size(38.dp)
+            .graphicsLayer { val s = if (pressed) 0.92f else 1f; scaleX = s; scaleY = s }
+            .clip(CircleShape).background(if (pressed) BtnPressed else Body)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                    onTap = {
+                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        if (Tv.saved.value == null) { UiState.showTv = true; return@detectTapGestures }
+                        if (busy) return@detectTapGestures
+                        busy = true
+                        android.widget.Toast.makeText(ctx, "Prendiendo la tele…", android.widget.Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            val ok = Tv.powerOn()
+                            busy = false
+                            android.widget.Toast.makeText(
+                                ctx,
+                                if (ok) "✓ Tele prendida" else "Mandé la orden. Si no se prendió, mantené apretado el botón TV para revisar.",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    },
+                    onLongPress = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); UiState.showTv = true },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Turq, strokeWidth = 2.dp)
+        else Canvas(Modifier.size(20.dp)) {
+            val c = if (tv == null) Color(0xFF8A8A8A) else Label
+            val w = size.width; val h = size.height
+            drawRoundRect(c, topLeft = Offset(w * 0.04f, h * 0.12f), size = androidx.compose.ui.geometry.Size(w * 0.92f, h * 0.62f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.1f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.1f))
+            drawLine(c, Offset(w * 0.3f, h * 0.9f), Offset(w * 0.7f, h * 0.9f), strokeWidth = w * 0.1f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(c, Offset(w * 0.5f, h * 0.74f), Offset(w * 0.5f, h * 0.9f), strokeWidth = w * 0.1f)
+        }
+    }
+}
+
+/** Configurar la tele: buscarla en la red (tiene que estar prendida) o cargar IP y MAC a mano. */
+@Composable
+private fun TvDialog(onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val saved by Tv.saved.collectAsState()
+    var searching by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<List<Tv.Found>?>(null) }
+    var ip by remember { mutableStateOf(saved?.ip ?: "") }
+    var mac by remember { mutableStateOf(saved?.mac ?: "") }
+    var name by remember { mutableStateOf(saved?.name ?: "Tele Samsung") }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var testing by remember { mutableStateOf(false) }
+
+    fun pick(f: Tv.Found) { ip = f.ip; mac = f.mac; name = f.name; msg = "Encontré «${f.name}». Tocá Guardar." }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Tele Samsung") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Este botón prende la tele por Wi-Fi.\n\n" +
+                        "1. En la tele activá: Configuración → General → Red → Configuración experta → «Encender con dispositivo móvil».\n" +
+                        "2. Con la tele PRENDIDA y en el mismo Wi-Fi que el celular, tocá «Buscar mi tele».",
+                    color = Color(0xFFBBBBBB), fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        searching = true; results = null; msg = null
+                        scope.launch {
+                            val r = Tv.discover()
+                            searching = false; results = r
+                            if (r.size == 1) pick(r[0])
+                            if (r.isEmpty()) msg = "No encontré ninguna tele. ¿Está prendida y en el mismo Wi-Fi? También podés escribir la IP."
+                        }
+                    },
+                    enabled = !searching, modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (searching) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)); Text("Buscando…") }
+                    else Text("Buscar mi tele")
+                }
+                results?.takeIf { it.size > 1 }?.forEach { f ->
+                    Text(
+                        "• ${f.name}  (${f.ip})", color = Turq, fontSize = 14.sp,
+                        modifier = Modifier.fillMaxWidth().clickable { pick(f) }.padding(vertical = 8.dp),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(ip, { ip = it.trim() }, label = { Text("IP de la tele") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = {
+                    msg = "Consultando…"
+                    scope.launch {
+                        val f = Tv.info(ip)
+                        if (f != null) pick(f) else msg = "La tele no respondió en esa IP. Tiene que estar prendida."
+                    }
+                }) { Text("Leer datos desde esta IP") }
+                OutlinedTextField(mac, { mac = it }, label = { Text("MAC de la tele") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("La MAC se completa sola al buscar. Si la tele está conectada por cable, usá la MAC de cable (Configuración → Soporte → Acerca de este TV).",
+                    color = Color(0xFF8A8A8A), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                msg?.let { Text(it, color = Color(0xFFDDDDDD), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
+                if (saved != null) {
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(enabled = !testing, onClick = {
+                        testing = true; msg = "Mandando la orden de prender…"
+                        scope.launch {
+                            val ok = Tv.powerOn(); testing = false
+                            msg = if (ok) "✓ La tele respondió prendida." else "No respondió. Revisá que «Encender con dispositivo móvil» esté activado y que la MAC sea la correcta."
+                        }
+                    }) { Text(if (testing) "Probando…" else "Probar prender") }
+                    TextButton(onClick = { Tv.forget(); ip = ""; mac = ""; msg = "Tele olvidada." }) { Text("Olvidar esta tele", color = Color(0xFFEF6F6C)) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val m = Tv.cleanMac(mac)
+                when {
+                    ip.isBlank() -> msg = "Falta la IP."
+                    m == null -> msg = "La MAC no es válida (son 12 letras/números, ej. AA:BB:CC:11:22:33)."
+                    else -> {
+                        Tv.save(Tv.Found(ip, name, m))
+                        android.widget.Toast.makeText(ctx, "Tele guardada. Tocá el botón TV para prenderla.", android.widget.Toast.LENGTH_LONG).show()
+                        onClose()
+                    }
+                }
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cerrar") } },
+    )
 }
