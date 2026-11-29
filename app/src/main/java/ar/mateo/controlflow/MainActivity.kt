@@ -1030,7 +1030,7 @@ private fun TvDialog(onClose: () -> Unit) {
                         testing = true; msg = "Mandando la orden de prender…"
                         scope.launch {
                             val ok = Tv.powerOn(); testing = false
-                            msg = if (ok) "✓ La tele respondió prendida." else "No respondió. Revisá que «Encender con dispositivo móvil» esté activado y que la MAC sea la correcta."
+                            msg = (if (ok) "✓ La tele respondió prendida." else "No prendió. Revisá que «Encender con dispositivo móvil» esté activado.") + "\n(" + Tv.lastLog + ")"
                         }
                     }) { Text(if (testing) "Probando…" else "Probar prender") }
                     TextButton(onClick = { Tv.forget(); ip = ""; mac = ""; msg = "Tele olvidada." }) { Text("Olvidar esta tele", color = Color(0xFFEF6F6C)) }
@@ -1045,8 +1045,13 @@ private fun TvDialog(onClose: () -> Unit) {
                     m == null -> msg = "La MAC no es válida (son 12 letras/números, ej. AA:BB:CC:11:22:33)."
                     else -> {
                         Tv.save(Tv.Found(ip, name, m))
-                        android.widget.Toast.makeText(ctx, "Tele guardada. Tocá el botón TV para prenderla.", android.widget.Toast.LENGTH_LONG).show()
-                        onClose()
+                        testing = true
+                        msg = "Guardada. Mirá la tele: si aparece un cartel pidiendo permiso, elegí «Permitir» con el control."
+                        scope.launch {
+                            val ok = Tv.pair(ip); testing = false
+                            msg = if (ok) "✓ Tele vinculada. Ya podés apagarla con el control y probar el botón TV."
+                                  else "Guardada, pero no se pudo vincular por red (¿la tele está prendida?). Igual se va a intentar prender por Wi-Fi."
+                        }
                     }
                 }
             }) { Text("Guardar") }

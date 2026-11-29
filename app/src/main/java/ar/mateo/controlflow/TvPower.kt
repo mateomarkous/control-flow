@@ -1,6 +1,10 @@
 package ar.mateo.controlflow
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.util.Base64
 import android.net.wifi.WifiManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -20,6 +24,14 @@ import java.net.NetworkInterface
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.X509TrustManager
 
 /**
  * Prender la tele Samsung por Wi-Fi (el celular no tiene infrarrojo).
@@ -63,7 +75,8 @@ object Tv {
     /** Pide la info a la tele (solo responde si está prendida). */
     suspend fun info(ip: String, timeoutMs: Int = 1500): Found? = withContext(Dispatchers.IO) {
         try {
-            val c = URL("http://$ip:8001/api/v2/").openConnection() as HttpURLConnection
+            val u = URL("http://$ip:8001/api/v2/")
+            val c = (wifi()?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
             c.connectTimeout = timeoutMs; c.readTimeout = timeoutMs
             val body = c.inputStream.bufferedReader().use { it.readText() }
             c.disconnect()
@@ -123,7 +136,7 @@ object Tv {
                     (1..254).map { n ->
                         async {
                             val ip = "$base.$n"
-                            try { Socket().use { it.connect(InetSocketAddress(ip, 8001), 350) }; ip } catch (e: Exception) { null }
+                            try { Socket().use { sk -> try { wifi()?.bindSocket(sk) } catch (e: Exception) { }; sk.connect(InetSocketAddress(ip, 8001), 350) }; ip } catch (e: Exception) { null }
                         }
                     }.awaitAll().filterNotNull()
                 }
@@ -140,6 +153,7 @@ object Tv {
         val targets = linkedSetOf("255.255.255.255", tv.ip.substringBeforeLast('.') + ".255", tv.ip)
         myIp()?.hostAddress?.substringBeforeLast('.')?.let { targets.add("$it.255") }
         DatagramSocket().use { s ->
+            try { wifi()?.bindSocket(s) } catch (e: Exception) { }
             s.broadcast = true
             repeat(3) {
                 for (t in targets) for (port in listOf(9, 7)) {
@@ -150,21 +164,152 @@ object Tv {
         }
     }
 
+    /** Red Wi-Fi (para que los paquetes no salgan por los datos móviles). */
+    private fun wifi(): Network? = try {
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        @Suppress("DEPRECATION")
+        cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+    } catch (e: Exception) { null }
+
+    // ---------- Control remoto por red (WebSocket, como la app SmartThings) ----------
+    // Las Samsung modernas, apagadas con el control, quedan "en reposo" con la red activa:
+    // ahí no sirve el paquete mágico, hay que mandarles la tecla POWER.
+
+    private fun token(): String? = prefs.getString("token", null)
+
+    private fun trustAll(): SSLContext {
+        val tm = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+        }
+        return SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), SecureRandom()) }
+    }
+
+    private class Ws(val sock: Socket) {
+        val inp = BufferedInputStream(sock.getInputStream())
+        val out = sock.getOutputStream()
+
+        fun readFully(b: ByteArray) {
+            var o = 0
+            while (o < b.size) { val n = inp.read(b, o, b.size - o); if (n < 0) throw EOFException(); o += n }
+        }
+
+        fun readHeaders(): String {
+            val sb = StringBuilder()
+            while (!sb.endsWith("\r\n\r\n")) { val c = inp.read(); if (c < 0) break; sb.append(c.toChar()); if (sb.length > 8000) break }
+            return sb.toString()
+        }
+
+        fun sendText(t: String) {
+            val p = t.toByteArray()
+            val mask = ByteArray(4).also { SecureRandom().nextBytes(it) }
+            val bo = ByteArrayOutputStream()
+            bo.write(0x81)
+            if (p.size < 126) bo.write(0x80 or p.size)
+            else { bo.write(0x80 or 126); bo.write((p.size shr 8) and 0xFF); bo.write(p.size and 0xFF) }
+            bo.write(mask)
+            for (i in p.indices) bo.write((p[i].toInt() xor mask[i % 4].toInt()) and 0xFF)
+            out.write(bo.toByteArray()); out.flush()
+        }
+
+        /** Próximo mensaje de texto, o null si se cerró. */
+        fun readText(): String? {
+            while (true) {
+                val b0 = inp.read(); if (b0 < 0) return null
+                val b1 = inp.read(); if (b1 < 0) return null
+                var len = (b1 and 0x7F).toLong()
+                if (len == 126L) len = ((inp.read() shl 8) or inp.read()).toLong()
+                else if (len == 127L) { len = 0L; repeat(8) { len = (len shl 8) or inp.read().toLong() } }
+                val mk = if ((b1 and 0x80) != 0) ByteArray(4).also { readFully(it) } else null
+                val data = ByteArray(len.toInt()); readFully(data)
+                if (mk != null) for (i in data.indices) data[i] = (data[i].toInt() xor mk[i % 4].toInt()).toByte()
+                when (b0 and 0x0F) { 1 -> return String(data); 8 -> return null }
+            }
+        }
+    }
+
+    private fun wsConnect(ip: String, secure: Boolean, timeoutMs: Int): Ws? {
+        var raw: Socket? = null
+        return try {
+            val port = if (secure) 8002 else 8001
+            raw = Socket()
+            try { wifi()?.bindSocket(raw) } catch (e: Exception) { }
+            raw.connect(InetSocketAddress(ip, port), timeoutMs)
+            val sock: Socket = if (secure) (trustAll().socketFactory.createSocket(raw, ip, port, true) as SSLSocket).also { it.startHandshake() } else raw
+            sock.soTimeout = timeoutMs
+            val name = Base64.encodeToString("Control Flow".toByteArray(), Base64.NO_WRAP)
+            var path = "/api/v2/channels/samsung.remote.control?name=$name"
+            token()?.takeIf { it.isNotBlank() }?.let { path += "&token=$it" }
+            val key = Base64.encodeToString(ByteArray(16).also { SecureRandom().nextBytes(it) }, Base64.NO_WRAP)
+            val ws = Ws(sock)
+            ws.out.write(("GET $path HTTP/1.1\r\nHost: $ip:$port\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                "Sec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\n\r\n").toByteArray())
+            ws.out.flush()
+            if (!ws.readHeaders().startsWith("HTTP/1.1 101")) { sock.close(); null } else ws
+        } catch (e: Exception) { try { raw?.close() } catch (x: Exception) { }; null }
+    }
+
+    /** Conecta, espera la autorización de la tele y (si se pide) manda una tecla. */
+    private suspend fun remote(ip: String, key: String?, waitMs: Int): Boolean = withContext(Dispatchers.IO) {
+        for (secure in listOf(true, false)) {
+            val ws = wsConnect(ip, secure, 1500) ?: continue
+            try {
+                ws.sock.soTimeout = waitMs
+                val ev = ws.readText() ?: continue
+                val j = JSONObject(ev)
+                if (j.optString("event") != "ms.channel.connect") continue
+                j.optJSONObject("data")?.optString("token")?.takeIf { it.isNotBlank() }?.let { prefs.edit().putString("token", it).apply() }
+                if (key != null) {
+                    ws.sendText("{\"method\":\"ms.remote.control\",\"params\":{\"Cmd\":\"Click\",\"DataOfCmd\":\"$key\",\"Option\":\"false\",\"TypeOfRemote\":\"SendRemoteKey\"}}")
+                    delay(400)
+                }
+                return@withContext true
+            } catch (e: Exception) {
+            } finally { try { ws.sock.close() } catch (e: Exception) { } }
+        }
+        false
+    }
+
+    /** Vincular con la tele PRENDIDA: la tele muestra un cartel y hay que elegir «Permitir». */
+    suspend fun pair(ip: String): Boolean = remote(ip, null, 30000)
+
+    /** Lo que pasó en el último intento (para mostrar en la configuración). */
+    var lastLog = ""
+        private set
+
     /**
-     * Prende la tele y espera a que responda (hasta ~12 s).
-     * Devuelve true si la tele contestó prendida, false si no respondió.
+     * Prende la tele y espera a que responda (hasta ~15 s).
+     *  - Si está en reposo con la red activa → tecla POWER por red.
+     *  - Si no responde → paquete mágico (Wake-on-LAN) y, si despierta en reposo, tecla POWER.
      */
     suspend fun powerOn(): Boolean {
         val tv = saved.value ?: return false
-        val now = info(tv.ip, 800)
-        if (now != null && now.on) return true   // ya estaba prendida
-        wake(tv)
-        repeat(12) {
-            delay(1000)
-            if (it % 3 == 2) wake(tv)
-            val r = info(tv.ip, 800)
-            if (r != null && r.on) return true
-        }
-        return false
+        val log = mutableListOf<String>()
+        try {
+            val now = info(tv.ip, 1000)
+            if (now != null && now.on) { log.add("ya estaba prendida"); return true }
+            var keySent = false
+            if (now != null) {
+                log.add("en reposo con red")
+                keySent = remote(tv.ip, "KEY_POWER", 4000)
+                log.add(if (keySent) "mandé POWER" else "no aceptó la tecla POWER")
+            } else {
+                log.add("no responde por red: mandé Wake-on-LAN")
+                wake(tv)
+            }
+            repeat(15) { i ->
+                delay(1000)
+                val r = info(tv.ip, 800)
+                if (r != null && r.on) { log.add("prendió"); return true }
+                if (r != null && (!keySent || i % 4 == 3)) {
+                    log.add("responde en reposo: mandé POWER")
+                    keySent = remote(tv.ip, "KEY_POWER", 4000) || keySent
+                }
+                if (r == null && i % 3 == 2) wake(tv)
+            }
+            log.add("no prendió")
+            return false
+        } finally { lastLog = log.joinToString(" → ") }
     }
 }
