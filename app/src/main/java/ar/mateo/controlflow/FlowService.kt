@@ -42,6 +42,15 @@ class FlowService : Service() {
         @Volatile var running = false
             private set
 
+        /** Con la pantalla apagada no se mantiene la conexión con el deco. */
+        @Volatile var screenOn = true
+            private set
+
+        /** Minutos sin usar la notificación (con la app cerrada) hasta que se cierra sola. */
+        private const val IDLE_CLOSE_MS = 30 * 60_000L
+        /** Con la app cerrada y la pantalla prendida, se corta la conexión tras 2 minutos sin tocar nada. */
+        private const val IDLE_DISCONNECT_MS = 2 * 60_000L
+
         /** El usuario puede apagar el control en la notificación desde la app. */
         fun enabled(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("flow_notif", true)
         fun setEnabled(ctx: Context, on: Boolean) {
@@ -68,7 +77,22 @@ class FlowService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun use(code: Int) { lastUse = System.currentTimeMillis(); Ctl.key(code) }
+    /** Manda una tecla; si la conexión estaba cortada (pantalla bloqueada), primero se reconecta (1–2 s). */
+    private fun use(code: Int) {
+        lastUse = System.currentTimeMillis()
+        if (Ctl.conn.value == Conn.Connected) Ctl.key(code)
+        else scope.launch { if (Ctl.ensureConnected(6_000)) Ctl.key(code) }
+    }
+
+    /** Al bloquear la pantalla se corta la conexión con el deco (ahorro de batería). */
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            when (i?.action) {
+                Intent.ACTION_SCREEN_OFF -> { screenOn = false; if (!Ctl.isForeground) Ctl.disconnect() }
+                Intent.ACTION_SCREEN_ON -> screenOn = true
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -106,16 +130,20 @@ class FlowService : Service() {
         if (Ctl.conn.value != Conn.Connected && Ctl.conn.value != Conn.Connecting) Ctl.connect()
         scope.launch { Ctl.currentApp.collect { update() } }
         scope.launch { Ctl.conn.collect { update() } }
-        // Se cierra sola: tele apagada un rato, o más de 3 horas sin usarla
+        try {
+            registerReceiver(screenReceiver, android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
+            })
+        } catch (_: Exception) {}
+        // Ahorro de batería: no le pregunta nada a la tele. Con la app abierta cuenta como uso;
+        // con la app cerrada corta la conexión a los 2 min sin tocar nada y se cierra a los 30 min.
         scope.launch {
-            var offCount = 0
             while (true) {
-                delay(20_000)
-                if (Tv.saved.value != null) {
-                    if (Tv.refresh() == false) offCount++ else offCount = 0
-                    if (offCount >= 3) { finish(); break }
-                }
-                if (System.currentTimeMillis() - lastUse > 3 * 3600_000L && !Ctl.isForeground) { finish(); break }
+                delay(60_000)
+                val now = System.currentTimeMillis()
+                if (Ctl.isForeground) { lastUse = now; continue }
+                if (now - lastUse > IDLE_CLOSE_MS) { finish(); break }
+                if (now - lastUse > IDLE_DISCONNECT_MS && Ctl.conn.value == Conn.Connected) Ctl.disconnect()
             }
         }
     }
@@ -141,6 +169,7 @@ class FlowService : Service() {
 
     override fun onDestroy() {
         running = false
+        try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
         scope.cancel()
         try { session.isActive = false; session.release() } catch (_: Exception) {}
         if (!Ctl.isForeground) Ctl.disconnect()
@@ -150,8 +179,8 @@ class FlowService : Service() {
     private fun subtitle(): String {
         val c = Ctl.conn.value
         return when {
-            c == Conn.Connecting || c == Conn.Idle -> "Conectando con el deco…"
-            c != Conn.Connected -> "Sin conexión con el deco"
+            c == Conn.Connecting -> "Conectando con el deco…"
+            c != Conn.Connected -> "Tocá un botón para controlar el deco"
             else -> Scenes.appLabel(Ctl.currentApp.value)?.let { "En pantalla: $it" } ?: (Ctl.boxName ?: "Flowbox")
         }
     }
