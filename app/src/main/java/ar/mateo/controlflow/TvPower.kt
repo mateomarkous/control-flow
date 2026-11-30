@@ -274,6 +274,23 @@ object Tv {
         false
     }
 
+    /**
+     * Al prenderse, la Samsung abre su barra de inicio (Smart Hub) y la deja abierta.
+     * Si está activado, unos segundos después de prenderla le mandamos «Volver» para cerrarla
+     * y que quede la imagen del deco.
+     */
+    var closeHome: Boolean
+        get() = prefs.getBoolean("close_home", true)
+        set(v) { prefs.edit().putBoolean("close_home", v).apply() }
+
+    private fun closeHomeLater(ip: String) {
+        if (!closeHome) return
+        AppScope.launch {
+            delay(4000)
+            remote(ip, "KEY_RETURN", 3000)
+        }
+    }
+
     /** Vincular con la tele PRENDIDA: la tele muestra un cartel y hay que elegir «Permitir». */
     suspend fun pair(ip: String): Boolean = remote(ip, null, 30000)
 
@@ -350,7 +367,7 @@ object Tv {
             repeat(15) { i ->
                 delay(1000)
                 val r = info(tv.ip, 800)
-                if (r != null && r.on) { log.add("prendió"); isOn.value = true; return true }
+                if (r != null && r.on) { log.add("prendió"); isOn.value = true; closeHomeLater(tv.ip); return true }
                 if (r != null && (!keySent || i % 4 == 3)) {
                     log.add("responde en reposo: mandé POWER")
                     keySent = remote(tv.ip, "KEY_POWER", 4000) || keySent

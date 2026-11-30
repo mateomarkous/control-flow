@@ -1262,6 +1262,18 @@ private fun TvDialog(onClose: () -> Unit) {
                             msg = (if (ok) "✓ La tele respondió prendida." else "No prendió. Revisá que «Encender con dispositivo móvil» esté activado.") + "\n(" + Tv.lastLog + ")"
                         }
                     }) { Text(if (testing) "Probando…" else "Probar prender") }
+                    var closeHome by remember { mutableStateOf(Tv.closeHome) }
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Cerrar el menú de inicio al prender", color = Label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("La tele abre su barra de inicio al prenderse; la app la cierra sola a los 4 segundos.", color = Fx.Sub, fontSize = 12.sp)
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = closeHome,
+                            onCheckedChange = { closeHome = it; Tv.closeHome = it },
+                            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Turq, checkedThumbColor = Fx.OnTurq),
+                        )
+                    }
                     TextButton(onClick = { Tv.forget(); ip = ""; mac = ""; msg = "Tele olvidada." }) { Text("Olvidar esta tele", color = Color(0xFFEF6F6C)) }
                 }
             }
