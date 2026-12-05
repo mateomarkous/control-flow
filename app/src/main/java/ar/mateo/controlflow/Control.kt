@@ -204,7 +204,24 @@ object Ctl {
         FlowWay("Forma 4", "App Flow Android TV (intent)", listOf(leanback(FLOW_ATV), "android-app://$FLOW_ATV")),
         FlowWay("Forma 5", "Tecla TV (170)", key = 170),
         FlowWay("Forma 6", "Tecla Ventana / TV en vivo (171)", key = 171),
+        FlowWay("Forma 7", "Tecla de app encontrada probando (abajo)", key = -1),
     )
+
+    /** Teclas que los controles de operadores usan para sus botones de app (se prueban una por una). */
+    val appKeyCandidates = listOf(
+        312 to "App destacada 1", 313 to "App destacada 2", 314 to "App destacada 3", 315 to "App destacada 4",
+        289 to "App de video 1", 290 to "App de video 2", 291 to "App de video 3", 292 to "App de video 4",
+        293 to "App de video 5", 294 to "App de video 6", 295 to "App de video 7", 296 to "App de video 8",
+        316 to "App demo 1", 317 to "App demo 2", 318 to "App demo 3", 319 to "App demo 4",
+        183 to "Rojo", 184 to "Verde", 185 to "Amarillo", 186 to "Azul",
+        131 to "F1", 132 to "F2", 133 to "F3", 134 to "F4", 135 to "F5", 136 to "F6",
+        137 to "F7", 138 to "F8", 139 to "F9", 140 to "F10", 141 to "F11", 142 to "F12",
+        188 to "Botón 1", 189 to "Botón 2", 190 to "Botón 3", 191 to "Botón 4",
+        173 to "DVR", 174 to "Favoritos", 284 to "Todas las apps", 82 to "Menú",
+    )
+    var flowKey: Int
+        get() = prefs.getInt("flow_key", 0)
+        set(v) { prefs.edit().putInt("flow_key", v).apply() }
     var flowWay: Int
         get() = prefs.getInt("flow_way", 0).coerceIn(0, flowWays.size - 1)
         set(v) { prefs.edit().putInt("flow_way", v).apply() }
@@ -212,6 +229,7 @@ object Ctl {
     fun sendFlowWay(i: Int) {
         val w = flowWays[i]
         whenConnected { sendFlowWay(i) } ?: return
+        if (w.key == -1) { if (flowKey > 0) key(flowKey); return }
         if (w.key > 0) { key(w.key); return }
         thread { for ((n, l) in w.links.withIndex()) { if (n > 0) Thread.sleep(500); session?.openApp(l) } }
     }

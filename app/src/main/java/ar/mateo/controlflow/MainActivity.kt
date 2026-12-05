@@ -1001,6 +1001,17 @@ fun FlowTestDialog(onClose: () -> Unit) {
                 Ctl.flowWays.forEachIndexed { i, w ->
                     FtOption(haptic, way == i, w.label, w.detail, onTry = { Ctl.sendFlowWay(i) }, onPick = { way = i; Ctl.flowWay = i })
                 }
+                // Buscar la tecla del botón flow del control original, probando una por una
+                var ci by remember { mutableStateOf(0) }
+                val (code, name) = Ctl.appKeyCandidates[ci]
+                FtTitle("Buscar la tecla del botón flow", "Con YouTube abierto, tocá «Mandar» y mirá la tele. Si no pasa nada, «Siguiente». Si te lleva a Flow, «Usar esta».")
+                Text("Tecla ${ci + 1} de ${Ctl.appKeyCandidates.size}: $name ($code)" + (if (Ctl.flowKey == code) " · en uso" else ""),
+                    color = Label, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    TextButton(onClick = { haptic(); Ctl.key(code) }) { Text("Mandar") }
+                    TextButton(onClick = { haptic(); ci = (ci + 1) % Ctl.appKeyCandidates.size; Ctl.key(Ctl.appKeyCandidates[ci].first) }) { Text("Siguiente") }
+                    TextButton(onClick = { Ctl.flowKey = code; way = Ctl.flowWays.size - 1; Ctl.flowWay = way }) { Text("Usar esta") }
+                }
                 FtTitle("Play y Pausa", "Con un programa andando en Flow, «Probar» manda la pausa (tocalo dos veces para que siga).")
                 modes.forEachIndexed { i, m ->
                     FtOption(haptic, media == i, m, if (i == 0) "Anda en YouTube" else "Un solo botón que pausa y sigue",
