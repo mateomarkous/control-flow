@@ -381,7 +381,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
         }
     }
 
-    if (showKeyboard) KeyboardDialog(onClose = { showKeyboard = false })
+    if (showKeyboard) KeyboardDialog(onClose0 = { showKeyboard = false })
     if (UiState.showFlowTest) FlowTestDialog(onClose = { UiState.showFlowTest = false })
     editIndex?.let { idx -> ShortcutDialog(idx, onClose = { editIndex = null }) }
 
@@ -1051,7 +1051,8 @@ private fun FtOption(haptic: () -> Unit, selected: Boolean, title: String, detai
 
 /** Type on the phone and send the text to the search box on the TV. */
 @Composable
-fun KeyboardDialog(onClose: () -> Unit) {
+fun KeyboardDialog(onClose0: () -> Unit) {
+    val onClose = { Ctl.stopFlowTyping(); onClose0() } // cerrar el teclado corta la escritura en Flow
     var text by remember { mutableStateOf("") }
     var lastSent by remember { mutableStateOf<String?>(null) }
     var letters by remember { mutableStateOf(Ctl.suggestLetterByLetter()) }
@@ -1064,6 +1065,7 @@ fun KeyboardDialog(onClose: () -> Unit) {
         haptic()
         val t = text
         if (flowMode) { if (t.isNotEmpty()) { Ctl.typeInFlow(t); lastSent = t; text = "" }; return }
+        Ctl.stopFlowTyping()
         val viaKeys = letters || !Ctl.imeActive()
         if (t.isNotEmpty()) { Ctl.sendText(t, letters); lastSent = t; text = "" }
         // Con letras sueltas (YouTube) el foco queda en el micrófono: Enter lo activaría. YouTube ya busca solo.
@@ -1083,19 +1085,23 @@ fun KeyboardDialog(onClose: () -> Unit) {
                     value = text, onValueChange = { text = it }, singleLine = true,
                     placeholder = { Text("¿Qué querés buscar?") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { send(search = true) }),
+                    keyboardActions = KeyboardActions(onSearch = { send(search = !flowMode && !letters && Ctl.imeActive()) }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
+                // «Buscar» (Enter) solo sirve con el teclado de Android (Netflix). En YouTube y Flow el Enter
+                // aprieta lo que esté marcado (el micrófono, un menú), así que ahí se muestra solo «Enviar».
+                val enterOk = !flowMode && !letters && Ctl.imeActive()
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { send(search = false) }, enabled = text.isNotEmpty()) { Text("Enviar") }
-                    Button(onClick = { send(search = true) }, colors = ButtonDefaults.buttonColors(containerColor = Turq)) { Text("Buscar ⏎") }
+                    Button(onClick = { send(search = false) }, enabled = text.isNotEmpty(),
+                        colors = if (enterOk) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(containerColor = Turq)) { Text("Enviar") }
+                    if (enterOk) Button(onClick = { send(search = true) }, colors = ButtonDefaults.buttonColors(containerColor = Turq)) { Text("Buscar ⏎") }
                     Spacer(Modifier.weight(1f))
                     RoundKey(1.dp, 44, repeat = true, onFire = { Ctl.key(67) }) { Text("⌫", color = Label, fontSize = 18.sp) }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Teclado de Flow", color = Label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text(if (flowMode) "El control mueve el cursor por el teclado de Flow. Antes dejá marcada la «a»." else "Para la búsqueda de Flow (se prende sola si estás en Flow).",
+                        Text(if (flowMode) "El control mueve el cursor por el teclado de Flow (despacio). Antes dejá marcada la «a». Cerrar lo corta." else "Para la búsqueda de Flow (se prende sola si estás en Flow).",
                             color = Color(0xFFAAAAAA), fontSize = 12.sp)
                     }
                     androidx.compose.material3.Switch(

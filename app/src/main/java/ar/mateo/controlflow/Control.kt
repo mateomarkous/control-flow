@@ -282,15 +282,20 @@ object Ctl {
      * Escribe [text] en el teclado de Flow. Supone el cursor en la «a» y al terminar lo deja de nuevo en la «a»,
      * así se puede mandar otra palabra. El espacio se alcanza por la columna de la izquierda (0 → → espacio).
      */
+    @Volatile private var flowTyping = 0
+    /** Corta una escritura en Flow que esté en curso (al cerrar el teclado o mandar otra). */
+    fun stopFlowTyping() { flowTyping++ }
+
     fun typeInFlow(text: String) {
         whenConnected { typeInFlow(text) } ?: return
+        val gen = ++flowTyping
         val plain = java.text.Normalizer.normalize(text.lowercase().replace('ñ', '\u0001'), java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "").replace('\u0001', 'ñ')
         thread {
             var r = 0; var c = 0
             // Flow tarda en reaccionar (sobre todo después de cada letra, que actualiza resultados):
             // con teclas muy seguidas se comía algunas y las letras salían corridas.
-            fun press(code: Int, n: Int = 1) = repeat(n) { session?.key(code); Thread.sleep(300) }
+            fun press(code: Int, n: Int = 1) = repeat(n) { if (gen == flowTyping) { session?.key(code); Thread.sleep(450) } }
             fun moveTo(tr: Int, tc: Int) {
                 // fila de abajo: entrar y salir siempre por la columna 0 (una flecha de más a la izquierda
                 // no hace nada en la columna 0 y corrige si se perdió alguna)
@@ -304,10 +309,13 @@ object Ctl {
             }
             Thread.sleep(300)
             for (ch in plain) {
+                if (gen != flowTyping) return@thread
                 val cell = if (ch == ' ') 6 to 2 else flowCell(ch) ?: continue
                 moveTo(cell.first, cell.second)
+                if (gen != flowTyping) return@thread
                 session?.key(23) // OK
-                Thread.sleep(800) // Flow actualiza la búsqueda con cada letra
+                // Flow actualiza la búsqueda con cada letra y mientras tanto se come la próxima flecha
+                Thread.sleep(1500)
             }
             moveTo(0, 0) // vuelve a la «a»
         }
