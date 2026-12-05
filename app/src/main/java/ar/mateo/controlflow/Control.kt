@@ -141,7 +141,12 @@ object Ctl {
         session?.close()
         val s = RemoteSession(h, { sslContext() }, { st ->
             conn.value = st
-            if (st == Conn.Connected) fails = 0
+            if (st == Conn.Connected) {
+                fails = 0
+                // Lo que se apretó mientras se conectaba, se manda ahora (antes se perdía)
+                val p = pending; val at = pendingAt; pending = null
+                if (p != null && System.currentTimeMillis() - at < 10_000) main.postDelayed(p, 400)
+            }
             if (st is Conn.Error) {
                 fails++
                 if (fails >= 2) relocate()
@@ -157,22 +162,75 @@ object Ctl {
         conn.value = Conn.Idle
     }
 
-    fun key(code: Int, direction: Int = 3) {
+    @Volatile private var pending: (() -> Unit)? = null
+    @Volatile private var pendingAt = 0L
+
+    /** Si no hay conexión, conecta y deja la acción esperando para mandarla apenas conecte. */
+    private fun whenConnected(action: () -> Unit): RemoteSession? {
         val s = session
-        if (s == null || conn.value != Conn.Connected) { if (conn.value != Conn.Connecting) connect(); return }
-        s.key(code, direction)
+        if (s != null && conn.value == Conn.Connected) return s
+        pending = action; pendingAt = System.currentTimeMillis()
+        if (conn.value != Conn.Connecting) connect()
+        return null
+    }
+
+    fun key(code: Int, direction: Int = 3) {
+        if (direction != 3) { // mantener apretado: solo con conexión activa
+            val s = session
+            if (s == null || conn.value != Conn.Connected) { if (conn.value != Conn.Connecting) connect(); return }
+            s.key(code, direction); return
+        }
+        whenConnected { key(code, direction) }?.key(code, direction)
     }
 
     fun openApp(link: String) {
-        val s = session
-        if (s == null || conn.value != Conn.Connected) { if (conn.value != Conn.Connecting) connect(); return }
-        s.openApp(link)
+        whenConnected { openApp(link) }?.openApp(link)
     }
 
     fun sendText(text: String, letterByLetter: Boolean = false) {
-        val s = session
-        if (s == null || conn.value != Conn.Connected) { if (conn.value != Conn.Connecting) connect(); return }
-        s.sendText(text, letterByLetter)
+        whenConnected { sendText(text, letterByLetter) }?.sendText(text, letterByLetter)
+    }
+
+    /** Botón flow: manda varias formas de abrir la app de Flow (la que el deco no entiende, la ignora). */
+    fun openFlow() {
+        val pkg = "ar.com.flow.androidtv_stb"
+        val links = listOf(
+            "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LEANBACK_LAUNCHER;launchFlags=0x10200000;package=$pkg;end",
+            "android-app://$pkg",
+        )
+        whenConnected { openFlow() } ?: return
+        thread {
+            for ((i, l) in links.withIndex()) {
+                if (i > 0) { Thread.sleep(500); if (currentApp.value == pkg) return@thread }
+                session?.openApp(l)
+            }
+        }
+    }
+
+    // ---- Teclado: modo rápido (todo el texto de una, sirve en YouTube) o letra por letra
+    // (necesario en la búsqueda de Flow, que no usa el teclado de Android y no avisa al control).
+    /** true si el deco avisó hace poco que hay un campo de texto abierto (búsqueda con teclado de Android). */
+    fun imeFresh(): Boolean {
+        val at = session?.imeAt ?: 0L
+        return at > 0 && System.currentTimeMillis() - at < 5 * 60_000
+    }
+
+    private fun letterApps(): Set<String> = prefs.getStringSet("letter_apps", emptySet()) ?: emptySet()
+
+    /** Modo sugerido: letra por letra si la tele no avisó de un campo de texto, si es Flow o si esa app ya lo necesitó. */
+    fun suggestLetterByLetter(): Boolean {
+        if (!imeFresh()) return true
+        val pkg = currentApp.value ?: return false
+        return pkg.contains("flow", ignoreCase = true) || pkg in letterApps()
+    }
+
+    /** Recuerda la elección para la app en pantalla (solo si sabemos con certeza cuál es). */
+    fun rememberLetterByLetter(on: Boolean) {
+        if (!imeFresh()) return
+        val pkg = currentApp.value ?: return
+        val set = letterApps().toMutableSet()
+        if (on) set.add(pkg) else set.remove(pkg)
+        prefs.edit().putStringSet("letter_apps", set).apply()
     }
 
     // ---- Shortcuts (app buttons the user can add, rename, reassign and reorder) ----

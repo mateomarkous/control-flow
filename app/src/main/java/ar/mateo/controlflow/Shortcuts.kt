@@ -185,7 +185,7 @@ class BigWidget : AppWidgetProvider() {
                 W.run(this) {
                     Ctl.init(app)
                     if (Ctl.ensureConnected(6_000)) {
-                        if (flow) Ctl.openApp(Apps.FLOW) else if (code > 0) Ctl.key(code)
+                        if (flow) Ctl.openFlow() else if (code > 0) Ctl.key(code)
                     } else Scenes.toast(app, "No pude conectar con el deco.")
                     Ctl.releaseLater()
                 }

@@ -151,6 +151,9 @@ class RemoteSession(
     @Volatile private var fieldCounter = 0
     @Volatile var imeSeen = false
         private set
+    /** Cuándo el deco avisó por última vez que un campo de texto tomó el foco (0 = nunca). */
+    @Volatile var imeAt = 0L
+        private set
 
     fun start() {
         thread(name = "atv-remote", isDaemon = true) { run() }
@@ -209,9 +212,10 @@ class RemoteSession(
                 }
                 k?.msg(2)?.let { fieldCounter = it.int(1).toInt() }
                 imeSeen = true
+                imeAt = System.currentTimeMillis()
             }
             m.has(22) -> { // remote_ime_show_request
-                m.msg(22)?.msg(2)?.let { fieldCounter = it.int(1).toInt(); imeSeen = true }
+                m.msg(22)?.msg(2)?.let { fieldCounter = it.int(1).toInt(); imeSeen = true; imeAt = System.currentTimeMillis() }
             }
             m.has(21) -> { // remote_ime_batch_edit (echo of the field state)
                 m.msg(21)?.let {
@@ -249,7 +253,11 @@ class RemoteSession(
             val edit = PB().int(1, 1).msg(2, obj)
             write(PB().msg(21, PB().int(1, imeCounter).int(2, fieldCounter).msg(3, edit)))
         } else {
-            for (code in keyCodesFor(text)) key(code)
+            // Letra por letra, con una pausa corta entre teclas para que el deco no se coma ninguna
+            for (code in keyCodesFor(text)) {
+                key(code)
+                writer.execute { try { Thread.sleep(70) } catch (_: InterruptedException) {} }
+            }
         }
     }
 

@@ -36,7 +36,7 @@ object Scenes {
         val tvOk = if (Tv.saved.value != null) Tv.powerOn() else true
         if (Ctl.host == null) return if (tvOk) "Falta vincular el deco en la app." else "No pude prender la tele."
         val connected = Ctl.ensureConnected(12_000)
-        if (connected) { delay(700); Ctl.openApp(Apps.FLOW) }
+        if (connected) { delay(700); Ctl.openFlow() }
         Ctl.releaseLater()
         return when {
             !tvOk && !connected -> "No pude prender la tele ni conectar con el deco."

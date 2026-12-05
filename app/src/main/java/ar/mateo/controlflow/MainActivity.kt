@@ -98,6 +98,7 @@ object K {
     const val EXIT = 111 // ESCAPE
     const val CH_UP = 166; const val CH_DOWN = 167
     const val GUIDE = 172; const val TV_INPUT = 178; const val LAST = 229
+    const val PLAY = 126; const val PAUSE = 127
 }
 
 object Apps {
@@ -329,7 +330,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                     RoundKey(u, 56, onFire = { Ctl.key(K.BACK) }) { BackIcon(u) }
                 }
                 Box(Modifier.align(Alignment.BottomCenter)) {
-                    RoundKey(u, 64, bg = Turq, bgPressed = TurqPressed, onFire = { Ctl.openApp(Apps.FLOW) }) {
+                    RoundKey(u, 64, bg = Turq, bgPressed = TurqPressed, onFire = { Ctl.openFlow() }) {
                         Text("flow", color = Fx.OnTurq, fontSize = sp(u, 23), fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -341,7 +342,11 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
             // VOL · home · CH
             Row(Modifier.fillMaxWidth().padding(horizontal = u * 6), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Rocker(u, "VOL", { Ctl.key(K.VOL_UP) }, { Ctl.key(K.VOL_DOWN) }, top = { PlusIcon(u) }, bottom = { MinusIcon(u) })
-                RoundKey(u, 70, onFire = { Ctl.key(K.HOME) }) { RingIcon(u) }
+                // home arriba y, debajo, Play | Pausa (como en un control de verdad)
+                Column(Modifier.height(u * 150), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+                    RoundKey(u, 70, onFire = { Ctl.key(K.HOME) }) { RingIcon(u) }
+                    MediaPill(u, onPlay = { Ctl.key(K.PLAY) }, onPause = { Ctl.key(K.PAUSE) })
+                }
                 Rocker(u, "CH", { Ctl.key(K.CH_UP) }, { Ctl.key(K.CH_DOWN) }, top = { Chevron(u, up = true) }, bottom = { Chevron(u, up = false) })
             }
             Spacer(Modifier.height(u * 14))
@@ -899,6 +904,51 @@ fun Rocker(
     }
 }
 
+/** Botón partido: Play a la izquierda, Pausa a la derecha. */
+@Composable
+fun MediaPill(u: Dp, onPlay: () -> Unit, onPause: () -> Unit) {
+    var pressed by remember { mutableStateOf(0) }
+    val play by rememberUpdatedState(onPlay)
+    val pause by rememberUpdatedState(onPause)
+    val haptic = rememberHaptic()
+    val shape = RoundedCornerShape(u * 28)
+    Row(
+        Modifier.width(u * 150).height(u * 62).keySurface(shape, false),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.weight(1f).fillMaxHeight().background(if (pressed == 1) BtnPressed else Color.Transparent)
+                .pressKey(false, { pressed = if (it) 1 else 0 }, { _, _ -> play() }, haptic),
+            contentAlignment = Alignment.Center,
+        ) { PlayIcon(u) }
+        Box(Modifier.width(1.dp).height(u * 30).background(Fx.Line))
+        Box(
+            Modifier.weight(1f).fillMaxHeight().background(if (pressed == 2) BtnPressed else Color.Transparent)
+                .pressKey(false, { pressed = if (it) 2 else 0 }, { _, _ -> pause() }, haptic),
+            contentAlignment = Alignment.Center,
+        ) { PauseIcon(u) }
+    }
+}
+
+@Composable
+private fun PlayIcon(u: Dp) = Canvas(Modifier.size(u * 22)) {
+    val p = Path()
+    p.moveTo(size.width * 0.18f, size.height * 0.06f)
+    p.lineTo(size.width * 0.96f, size.height * 0.5f)
+    p.lineTo(size.width * 0.18f, size.height * 0.94f)
+    p.close()
+    drawPath(p, Label)
+    drawPath(p, Label, style = Stroke(size.minDimension * 0.08f, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+}
+
+@Composable
+private fun PauseIcon(u: Dp) = Canvas(Modifier.size(u * 22)) {
+    val bw = size.width * 0.28f
+    val r = androidx.compose.ui.geometry.CornerRadius(bw * 0.3f)
+    drawRoundRect(Label, Offset(size.width * 0.12f, size.height * 0.06f), androidx.compose.ui.geometry.Size(bw, size.height * 0.88f), r)
+    drawRoundRect(Label, Offset(size.width * 0.60f, size.height * 0.06f), androidx.compose.ui.geometry.Size(bw, size.height * 0.88f), r)
+}
+
 @Composable
 fun AppPill(u: Dp, text: String, color: Color, weight: FontWeight, dot: Color? = null, onClick: () -> Unit) {
     var pressed by remember { mutableStateOf(false) }
@@ -931,13 +981,20 @@ fun AppPill(u: Dp, text: String, color: Color, weight: FontWeight, dot: Color? =
 fun KeyboardDialog(onClose: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var lastSent by remember { mutableStateOf<String?>(null) }
+    var letters by remember { mutableStateOf(Ctl.suggestLetterByLetter()) }
     val focus = remember { FocusRequester() }
     val haptic = rememberHaptic()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(Unit) { delay(150); try { focus.requestFocus() } catch (_: Exception) {} }
-    fun send(search: Boolean, letterByLetter: Boolean = false) {
+    fun send(search: Boolean) {
         haptic()
-        if (text.isNotEmpty()) { Ctl.sendText(text, letterByLetter); lastSent = text; text = "" }
-        if (search) Ctl.key(66) // ENTER
+        val t = text
+        if (t.isNotEmpty()) { Ctl.sendText(t, letters); lastSent = t; text = "" }
+        if (search) {
+            // Letra por letra tarda un poco: el ENTER va después de la última letra
+            val wait = if (letters && t.isNotEmpty()) 150L + t.length * 80L else 0L
+            scope.launch { delay(wait); Ctl.key(66) }
+        }
     }
     AlertDialog(
         onDismissRequest = onClose,
@@ -958,9 +1015,20 @@ fun KeyboardDialog(onClose: () -> Unit) {
                     Spacer(Modifier.weight(1f))
                     RoundKey(1.dp, 44, repeat = true, onFire = { Ctl.key(67) }) { Text("⌫", color = Label, fontSize = 18.sp) }
                 }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Letra por letra", color = Label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Para la búsqueda de Flow. YouTube anda en modo rápido.", color = Color(0xFFAAAAAA), fontSize = 12.sp)
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = letters,
+                        onCheckedChange = { letters = it; Ctl.rememberLetterByLetter(it) },
+                        colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Turq, checkedThumbColor = Fx.OnTurq),
+                    )
+                }
                 lastSent?.let {
                     Text("Enviado: \"$it\"", color = Color(0xFF8BD9A9), fontSize = 13.sp)
-                    TextButton(onClick = { Ctl.sendText(it, letterByLetter = true) }) {
+                    if (!letters) TextButton(onClick = { letters = true; Ctl.rememberLetterByLetter(true); Ctl.sendText(it, letterByLetter = true) }) {
                         Text("¿No apareció en la tele? Mandarlo letra por letra", fontSize = 13.sp)
                     }
                 }
