@@ -1064,8 +1064,10 @@ fun KeyboardDialog(onClose: () -> Unit) {
         haptic()
         val t = text
         if (flowMode) { if (t.isNotEmpty()) { Ctl.typeInFlow(t); lastSent = t; text = "" }; return }
+        val viaKeys = letters || !Ctl.imeActive()
         if (t.isNotEmpty()) { Ctl.sendText(t, letters); lastSent = t; text = "" }
-        if (search) {
+        // Con letras sueltas (YouTube) el foco queda en el micrófono: Enter lo activaría. YouTube ya busca solo.
+        if (search && !viaKeys) {
             // Letra por letra tarda un poco: el ENTER va después de la última letra
             val wait = 0L
             scope.launch { delay(wait); Ctl.key(66) }

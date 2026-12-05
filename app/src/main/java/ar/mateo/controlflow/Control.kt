@@ -259,6 +259,9 @@ object Ctl {
     fun pauseKey(mode: Int = mediaMode) = when (mode) { 1 -> 85; 2 -> 23; else -> 127 }
 
     /** true si la app en pantalla es Flow (el deco la informa al cambiar de app). */
+    /** true si el deco avisó que hay un campo de texto de Android (el texto va de una y Enter busca). */
+    fun imeActive(): Boolean = session?.imeSeen == true
+
     fun flowOnScreen(): Boolean = currentApp.value?.startsWith("ar.com.flow") == true
 
     /** Play/Pausa del control: en Flow, que ignora las teclas de Play y Pausa, manda OK (pausa y sigue). */
@@ -285,21 +288,26 @@ object Ctl {
             .replace(Regex("\\p{M}+"), "").replace('\u0001', 'ñ')
         thread {
             var r = 0; var c = 0
-            fun press(code: Int, n: Int = 1) = repeat(n) { session?.key(code); Thread.sleep(160) }
+            // Flow tarda en reaccionar (sobre todo después de cada letra, que actualiza resultados):
+            // con teclas muy seguidas se comía algunas y las letras salían corridas.
+            fun press(code: Int, n: Int = 1) = repeat(n) { session?.key(code); Thread.sleep(300) }
             fun moveTo(tr: Int, tc: Int) {
-                if (tr == 6 || r == 6) { // fila de abajo: entrar y salir siempre por la columna 0
-                    if (r == 6 && c > 0) { press(21, c); c = 0 }
-                    if (tr == 6 && c > 0) { press(21, c); c = 0 }
-                }
-                if (tr < r) press(19, r - tr) else if (tr > r) press(20, tr - r)
+                // fila de abajo: entrar y salir siempre por la columna 0 (una flecha de más a la izquierda
+                // no hace nada en la columna 0 y corrige si se perdió alguna)
+                if ((r == 6 || tr == 6) && c > 0) { press(21, c + 1); c = 0 }
+                if (tr < r) press(19, r - tr)
+                else if (tr > r) press(20, tr - r)
                 r = tr
-                if (tc < c) press(21, c - tc) else if (tc > c) press(22, tc - c)
+                if (tc == 0 && c > 0) press(21, c + 1)
+                else if (tc < c) press(21, c - tc) else if (tc > c) press(22, tc - c)
                 c = tc
             }
+            Thread.sleep(300)
             for (ch in plain) {
                 val cell = if (ch == ' ') 6 to 2 else flowCell(ch) ?: continue
                 moveTo(cell.first, cell.second)
-                press(23) // OK
+                session?.key(23) // OK
+                Thread.sleep(800) // Flow actualiza la búsqueda con cada letra
             }
             moveTo(0, 0) // vuelve a la «a»
         }
