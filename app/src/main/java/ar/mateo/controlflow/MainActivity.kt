@@ -346,7 +346,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                 // home arriba y, debajo, Play | Pausa (como en un control de verdad)
                 Column(Modifier.height(u * 150), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
                     RoundKey(u, 70, onFire = { Ctl.key(K.HOME) }) { RingIcon(u) }
-                    MediaPill(u, onPlay = { Ctl.key(Ctl.playKey()) }, onPause = { Ctl.key(Ctl.pauseKey()) })
+                    MediaPill(u, onPlay = { Ctl.play() }, onPause = { Ctl.pause() })
                 }
                 Rocker(u, "CH", { Ctl.key(K.CH_UP) }, { Ctl.key(K.CH_DOWN) }, top = { Chevron(u, up = true) }, bottom = { Chevron(u, up = false) })
             }
@@ -1055,6 +1055,7 @@ fun KeyboardDialog(onClose: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var lastSent by remember { mutableStateOf<String?>(null) }
     var letters by remember { mutableStateOf(Ctl.suggestLetterByLetter()) }
+    var flowMode by remember { mutableStateOf(Ctl.flowOnScreen()) }
     val focus = remember { FocusRequester() }
     val haptic = rememberHaptic()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -1062,6 +1063,7 @@ fun KeyboardDialog(onClose: () -> Unit) {
     fun send(search: Boolean) {
         haptic()
         val t = text
+        if (flowMode) { if (t.isNotEmpty()) { Ctl.typeInFlow(t); lastSent = t; text = "" }; return }
         if (t.isNotEmpty()) { Ctl.sendText(t, letters); lastSent = t; text = "" }
         if (search) {
             // Letra por letra tarda un poco: el ENTER va después de la última letra
@@ -1090,6 +1092,17 @@ fun KeyboardDialog(onClose: () -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
+                        Text("Teclado de Flow", color = Label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (flowMode) "El control mueve el cursor por el teclado de Flow. Antes dejá marcada la «a»." else "Para la búsqueda de Flow (se prende sola si estás en Flow).",
+                            color = Color(0xFFAAAAAA), fontSize = 12.sp)
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = flowMode, onCheckedChange = { flowMode = it },
+                        colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Turq, checkedThumbColor = Fx.OnTurq),
+                    )
+                }
+                if (!flowMode) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Text("Letra por letra", color = Label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text("Probalo si el texto no aparece en la tele. YouTube anda en modo rápido.", color = Color(0xFFAAAAAA), fontSize = 12.sp)
                     }
@@ -1101,7 +1114,7 @@ fun KeyboardDialog(onClose: () -> Unit) {
                 }
                 lastSent?.let {
                     Text("Enviado: \"$it\"", color = Color(0xFF8BD9A9), fontSize = 13.sp)
-                    if (!letters) TextButton(onClick = { letters = true; Ctl.rememberLetterByLetter(true); Ctl.sendText(it, letterByLetter = true) }) {
+                    if (!letters && !flowMode) TextButton(onClick = { letters = true; Ctl.rememberLetterByLetter(true); Ctl.sendText(it, letterByLetter = true) }) {
                         Text("¿No apareció en la tele? Mandarlo letra por letra", fontSize = 13.sp)
                     }
                 }

@@ -258,6 +258,53 @@ object Ctl {
     fun playKey(mode: Int = mediaMode) = when (mode) { 1 -> 85; 2 -> 23; else -> 126 }
     fun pauseKey(mode: Int = mediaMode) = when (mode) { 1 -> 85; 2 -> 23; else -> 127 }
 
+    /** true si la app en pantalla es Flow (el deco la informa al cambiar de app). */
+    fun flowOnScreen(): Boolean = currentApp.value?.startsWith("ar.com.flow") == true
+
+    /** Play/Pausa del control: en Flow, que ignora las teclas de Play y Pausa, manda OK (pausa y sigue). */
+    fun play() = key(if (flowOnScreen()) 23 else playKey())
+    fun pause() = key(if (flowOnScreen()) 23 else pauseKey())
+
+    // ---- Teclado de Flow: Flow no acepta letras; el control mueve el cursor por su teclado en pantalla.
+    // Grilla de 6 columnas (desde la «a»): a b c d e f / g h i j k l / m n ñ o p q / r s t u v w /
+    // x y z 1 2 3 / 4 5 6 7 8 9 / 0 [borrar todo] [espacio] [borrar]
+    private const val FLOW_GRID = "abcdefghijklmnñopqrstuvwxyz123456789"
+    private fun flowCell(c: Char): Pair<Int, Int>? {
+        if (c == '0') return 6 to 0
+        val i = FLOW_GRID.indexOf(c)
+        return if (i < 0) null else (i / 6) to (i % 6)
+    }
+
+    /**
+     * Escribe [text] en el teclado de Flow. Supone el cursor en la «a» y al terminar lo deja de nuevo en la «a»,
+     * así se puede mandar otra palabra. El espacio se alcanza por la columna de la izquierda (0 → → espacio).
+     */
+    fun typeInFlow(text: String) {
+        whenConnected { typeInFlow(text) } ?: return
+        val plain = java.text.Normalizer.normalize(text.lowercase().replace('ñ', '\u0001'), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "").replace('\u0001', 'ñ')
+        thread {
+            var r = 0; var c = 0
+            fun press(code: Int, n: Int = 1) = repeat(n) { session?.key(code); Thread.sleep(160) }
+            fun moveTo(tr: Int, tc: Int) {
+                if (tr == 6 || r == 6) { // fila de abajo: entrar y salir siempre por la columna 0
+                    if (r == 6 && c > 0) { press(21, c); c = 0 }
+                    if (tr == 6 && c > 0) { press(21, c); c = 0 }
+                }
+                if (tr < r) press(19, r - tr) else if (tr > r) press(20, tr - r)
+                r = tr
+                if (tc < c) press(21, c - tc) else if (tc > c) press(22, tc - c)
+                c = tc
+            }
+            for (ch in plain) {
+                val cell = if (ch == ' ') 6 to 2 else flowCell(ch) ?: continue
+                moveTo(cell.first, cell.second)
+                press(23) // OK
+            }
+            moveTo(0, 0) // vuelve a la «a»
+        }
+    }
+
     // ---- Teclado: modo rápido (todo el texto de una, sirve en YouTube) o letra por letra
     // (necesario en la búsqueda de Flow, que no usa el teclado de Android y no avisa al control).
     /** true si el deco avisó hace poco que hay un campo de texto abierto (búsqueda con teclado de Android). */
