@@ -1054,7 +1054,7 @@ fun KeyboardDialog(onClose: () -> Unit) {
         if (t.isNotEmpty()) { Ctl.sendText(t, letters); lastSent = t; text = "" }
         if (search) {
             // Letra por letra tarda un poco: el ENTER va después de la última letra
-            val wait = if (letters && t.isNotEmpty()) 150L + t.length * 80L else 0L
+            val wait = 0L
             scope.launch { delay(wait); Ctl.key(66) }
         }
     }

@@ -253,11 +253,8 @@ class RemoteSession(
             val edit = PB().int(1, 1).msg(2, obj)
             write(PB().msg(21, PB().int(1, imeCounter).int(2, fieldCounter).msg(3, edit)))
         } else {
-            // Letra por letra, con una pausa corta entre teclas para que el deco no se coma ninguna
-            for (code in keyCodesFor(text)) {
-                key(code)
-                writer.execute { try { Thread.sleep(70) } catch (_: InterruptedException) {} }
-            }
+            // Letra por letra, sin pausas (como en la v22: con pausas YouTube se comía letras)
+            for (code in keyCodesFor(text)) key(code)
         }
     }
 
