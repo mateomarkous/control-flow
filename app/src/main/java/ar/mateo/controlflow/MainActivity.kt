@@ -160,6 +160,7 @@ object UiState {
     @Volatile var tab = 0
     var showFlowInfo by mutableStateOf(false)
     var showTv by mutableStateOf(false)
+    var showFlowTest by mutableStateOf(false)
 }
 
 @Composable
@@ -345,7 +346,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                 // home arriba y, debajo, Play | Pausa (como en un control de verdad)
                 Column(Modifier.height(u * 150), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
                     RoundKey(u, 70, onFire = { Ctl.key(K.HOME) }) { RingIcon(u) }
-                    MediaPill(u, onPlay = { Ctl.key(K.PLAY) }, onPause = { Ctl.key(K.PAUSE) })
+                    MediaPill(u, onPlay = { Ctl.key(Ctl.playKey()) }, onPause = { Ctl.key(Ctl.pauseKey()) })
                 }
                 Rocker(u, "CH", { Ctl.key(K.CH_UP) }, { Ctl.key(K.CH_DOWN) }, top = { Chevron(u, up = true) }, bottom = { Chevron(u, up = false) })
             }
@@ -381,6 +382,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
     }
 
     if (showKeyboard) KeyboardDialog(onClose = { showKeyboard = false })
+    if (UiState.showFlowTest) FlowTestDialog(onClose = { UiState.showFlowTest = false })
     editIndex?.let { idx -> ShortcutDialog(idx, onClose = { editIndex = null }) }
 
     if (UiState.showFlowInfo) {
@@ -411,6 +413,9 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                             onCheckedChange = { notifOn = it; FlowService.setEnabled(ctxN, it) },
                             colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Turq, checkedThumbColor = Fx.OnTurq),
                         )
+                    }
+                    TextButton(onClick = { UiState.showFlowInfo = false; UiState.showFlowTest = true }, modifier = Modifier.padding(top = 8.dp)) {
+                        Text("Probar con Flow (botón flow, Play/Pausa, teclado)", fontSize = 13.sp)
                     }
                 }
             },
@@ -976,6 +981,63 @@ fun AppPill(u: Dp, text: String, color: Color, weight: FontWeight, dot: Color? =
     }
 }
 
+/**
+ * «Probar con Flow»: con Flow abierto en la tele, prueba cada forma de mandar el botón flow y Play/Pausa
+ * y deja elegida la que funciona. También prueba el teclado en la búsqueda de Flow.
+ */
+@Composable
+fun FlowTestDialog(onClose: () -> Unit) {
+    val haptic = rememberHaptic()
+    var way by remember { mutableStateOf(Ctl.flowWay) }
+    var media by remember { mutableStateOf(Ctl.mediaMode) }
+    val modes = listOf("Play 126 / Pausa 127", "Play/Pausa (85) en los dos", "OK (23) en los dos")
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Probar con Flow") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text("Tocá «Probar» en cada opción mirando la tele. La que funcione, marcala con el círculo: queda guardada.", color = Color(0xFFAAAAAA), fontSize = 13.sp)
+                FtTitle("Botón flow", "Desde otra app (por ejemplo YouTube), ¿cuál te lleva a Flow?")
+                Ctl.flowWays.forEachIndexed { i, w ->
+                    FtOption(haptic, way == i, w.label, w.detail, onTry = { Ctl.sendFlowWay(i) }, onPick = { way = i; Ctl.flowWay = i })
+                }
+                FtTitle("Play y Pausa", "Con un programa andando en Flow, «Probar» manda la pausa (tocalo dos veces para que siga).")
+                modes.forEachIndexed { i, m ->
+                    FtOption(haptic, media == i, m, if (i == 0) "Anda en YouTube" else "Un solo botón que pausa y sigue",
+                        onTry = { Ctl.key(Ctl.pauseKey(i)) }, onPick = { media = i; Ctl.mediaMode = i })
+                }
+                FtTitle("Teclado", "Abrí la búsqueda de Flow y probá cuál escribe «abc».")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    Button(onClick = { haptic(); Ctl.sendText("abc", letterByLetter = false) }) { Text("Rápido") }
+                    Button(onClick = { haptic(); Ctl.sendText("abc", letterByLetter = true) }, colors = ButtonDefaults.buttonColors(containerColor = Turq)) { Text("Letra por letra") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Listo") } },
+    )
+}
+
+@Composable
+private fun FtTitle(t: String, sub: String) {
+    Text(t, color = Label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+    Text(sub, color = Fx.Sub, fontSize = 12.sp)
+}
+
+@Composable
+private fun FtOption(haptic: () -> Unit, selected: Boolean, title: String, detail: String, onTry: () -> Unit, onPick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.RadioButton(
+            selected = selected, onClick = onPick,
+            colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = Turq),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Label, fontSize = 14.sp)
+            Text(detail, color = Fx.Sub, fontSize = 11.sp)
+        }
+        TextButton(onClick = { haptic(); onTry() }) { Text("Probar") }
+    }
+}
+
 /** Type on the phone and send the text to the search box on the TV. */
 @Composable
 fun KeyboardDialog(onClose: () -> Unit) {
@@ -1018,7 +1080,7 @@ fun KeyboardDialog(onClose: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Letra por letra", color = Label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Para la búsqueda de Flow. YouTube anda en modo rápido.", color = Color(0xFFAAAAAA), fontSize = 12.sp)
+                        Text("Probalo si el texto no aparece en la tele. YouTube anda en modo rápido.", color = Color(0xFFAAAAAA), fontSize = 12.sp)
                     }
                     androidx.compose.material3.Switch(
                         checked = letters,

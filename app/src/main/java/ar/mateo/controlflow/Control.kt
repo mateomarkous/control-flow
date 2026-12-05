@@ -191,21 +191,40 @@ object Ctl {
         whenConnected { sendText(text, letterByLetter) }?.sendText(text, letterByLetter)
     }
 
-    /** Botón flow: manda varias formas de abrir la app de Flow (la que el deco no entiende, la ignora). */
-    fun openFlow() {
-        val pkg = "ar.com.flow.androidtv_stb"
-        val links = listOf(
-            "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LEANBACK_LAUNCHER;launchFlags=0x10200000;package=$pkg;end",
-            "android-app://$pkg",
-        )
-        whenConnected { openFlow() } ?: return
-        thread {
-            for ((i, l) in links.withIndex()) {
-                if (i > 0) { Thread.sleep(500); if (currentApp.value == pkg) return@thread }
-                session?.openApp(l)
-            }
-        }
+    // ---- Botón flow y Play/Pausa: formas de mandarlos (se eligen probando en «Probar con Flow»)
+    data class FlowWay(val label: String, val detail: String, val links: List<String> = emptyList(), val key: Int = 0)
+    private const val FLOW_STB = "ar.com.flow.androidtv_stb"
+    private const val FLOW_ATV = "ar.com.flow.androidtv"
+    private fun leanback(pkg: String) =
+        "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LEANBACK_LAUNCHER;launchFlags=0x10200000;package=$pkg;end"
+    val flowWays = listOf(
+        FlowWay("Forma 1", "App Flow Box (intent, la de la v23)", listOf(leanback(FLOW_STB), "android-app://$FLOW_STB")),
+        FlowWay("Forma 2", "App Flow Box (market://launch)", listOf("market://launch?id=$FLOW_STB")),
+        FlowWay("Forma 3", "App Flow Android TV (market://launch)", listOf("market://launch?id=$FLOW_ATV")),
+        FlowWay("Forma 4", "App Flow Android TV (intent)", listOf(leanback(FLOW_ATV), "android-app://$FLOW_ATV")),
+        FlowWay("Forma 5", "Tecla TV (170)", key = 170),
+        FlowWay("Forma 6", "Tecla Ventana / TV en vivo (171)", key = 171),
+    )
+    var flowWay: Int
+        get() = prefs.getInt("flow_way", 0).coerceIn(0, flowWays.size - 1)
+        set(v) { prefs.edit().putInt("flow_way", v).apply() }
+
+    fun sendFlowWay(i: Int) {
+        val w = flowWays[i]
+        whenConnected { sendFlowWay(i) } ?: return
+        if (w.key > 0) { key(w.key); return }
+        thread { for ((n, l) in w.links.withIndex()) { if (n > 0) Thread.sleep(500); session?.openApp(l) } }
     }
+
+    /** Botón flow: usa la forma elegida (por defecto la 1). */
+    fun openFlow() = sendFlowWay(flowWay)
+
+    /** 0 = Play 126 / Pausa 127 · 1 = los dos mandan Play/Pausa (85) · 2 = los dos mandan OK (23) */
+    var mediaMode: Int
+        get() = prefs.getInt("media_mode", 0).coerceIn(0, 2)
+        set(v) { prefs.edit().putInt("media_mode", v).apply() }
+    fun playKey(mode: Int = mediaMode) = when (mode) { 1 -> 85; 2 -> 23; else -> 126 }
+    fun pauseKey(mode: Int = mediaMode) = when (mode) { 1 -> 85; 2 -> 23; else -> 127 }
 
     // ---- Teclado: modo rápido (todo el texto de una, sirve en YouTube) o letra por letra
     // (necesario en la búsqueda de Flow, que no usa el teclado de Android y no avisa al control).
@@ -219,9 +238,10 @@ object Ctl {
 
     /** Modo sugerido: letra por letra si la tele no avisó de un campo de texto, si es Flow o si esa app ya lo necesitó. */
     fun suggestLetterByLetter(): Boolean {
-        if (!imeFresh()) return true
+        // Por defecto, modo rápido (como en la v22, que anda bien en YouTube).
+        if (!imeFresh()) return false
         val pkg = currentApp.value ?: return false
-        return pkg.contains("flow", ignoreCase = true) || pkg in letterApps()
+        return pkg in letterApps()
     }
 
     /** Recuerda la elección para la app en pantalla (solo si sabemos con certeza cuál es). */
