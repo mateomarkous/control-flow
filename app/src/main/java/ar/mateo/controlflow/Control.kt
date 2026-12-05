@@ -205,6 +205,7 @@ object Ctl {
         FlowWay("Forma 5", "Tecla TV (170)", key = 170),
         FlowWay("Forma 6", "Tecla Ventana / TV en vivo (171)", key = 171),
         FlowWay("Forma 7", "Tecla de app encontrada probando (abajo)", key = -1),
+        FlowWay("Forma 8", "Inicio y abrir la primera app favorita (Flow)", key = -2),
     )
 
     /** Teclas que los controles de operadores usan para sus botones de app (se prueban una por una). */
@@ -223,13 +224,26 @@ object Ctl {
         get() = prefs.getInt("flow_key", 0)
         set(v) { prefs.edit().putInt("flow_key", v).apply() }
     var flowWay: Int
-        get() = prefs.getInt("flow_way", 0).coerceIn(0, flowWays.size - 1)
-        set(v) { prefs.edit().putInt("flow_way", v).apply() }
+        // Por defecto la Forma 8: es la única que abre Flow en el deco de Telecom
+        get() = prefs.getInt("flow_way2", 7).coerceIn(0, flowWays.size - 1)
+        set(v) { prefs.edit().putInt("flow_way2", v).apply() }
 
     fun sendFlowWay(i: Int) {
         val w = flowWays[i]
         whenConnected { sendFlowWay(i) } ?: return
         if (w.key == -1) { if (flowKey > 0) key(flowKey); return }
+        if (w.key == -2) {
+            // Inicio deja marcada la primera app de «Apps favoritas» (Flow); por las dudas
+            // se va todo a la izquierda de esa fila y se abre con OK.
+            thread {
+                session?.key(3) // HOME
+                Thread.sleep(1500)
+                repeat(3) { session?.key(21); Thread.sleep(120) } // izquierda
+                Thread.sleep(250)
+                session?.key(23) // OK
+            }
+            return
+        }
         if (w.key > 0) { key(w.key); return }
         thread { for ((n, l) in w.links.withIndex()) { if (n > 0) Thread.sleep(500); session?.openApp(l) } }
     }
