@@ -91,11 +91,12 @@ object Ctl {
     }
 
     val isForeground get() = foreground
-    // Reintentar conexión solo con la app abierta, o con la notificación activa y la pantalla prendida
-    private fun keepAlive() = foreground || (FlowService.running && FlowService.screenOn)
+    // Mantener o reintentar la conexión solo con la app abierta, o hasta 30 s después de usar
+    // la notificación, un widget o un acceso rápido. Con la app cerrada no queda nada andando.
+    private fun keepAlive() = foreground || System.currentTimeMillis() - lastRemoteUse < 30_000
 
     fun onStart() { foreground = true; if (conn.value != Conn.Connected && conn.value != Conn.Connecting) connect() }
-    fun onStop() { foreground = false; if (!FlowService.running) disconnect() }
+    fun onStop() { foreground = false; releaseLater() }
 
     /** Conecta (si hace falta) y espera hasta [timeoutMs] a que quede conectado. */
     suspend fun ensureConnected(timeoutMs: Long): Boolean {

@@ -6,7 +6,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -71,11 +70,10 @@ fun Modifier.cardSurface(shape: Shape, elevation: Dp = 20.dp): Modifier = this
     .background(Brush.verticalGradient(listOf(Fx.CardTop, Fx.Card)))
     .border(1.dp, Fx.CardEdge, shape)
 
-/** Halo de luz alrededor (para lo que está "prendido" o es protagonista). */
-fun Modifier.glow(color: Color, strength: Float = 1f, spread: Float = 1.35f): Modifier = this.drawBehind {
-    if (strength <= 0f) return@drawBehind
-    drawCircle(
-        Brush.radialGradient(listOf(color.copy(alpha = 0.32f * strength), Color.Transparent), center = center, radius = size.minDimension / 2 * spread),
-        radius = size.minDimension / 2 * spread,
-    )
-}
+/**
+ * Antes dibujaba un halo de luz de color alrededor. A Mateo no le gustan los brillos: ahora no dibuja nada
+ * y lo "prendido" se nota por el color del ícono o del puntito, con la sombra que ya tienen las teclas.
+ * Se deja la función para no tocar cada pantalla que la usa.
+ */
+@Suppress("UNUSED_PARAMETER")
+fun Modifier.glow(color: Color, strength: Float = 1f, spread: Float = 1.35f): Modifier = this

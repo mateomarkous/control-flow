@@ -242,10 +242,11 @@ private fun TabPills(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier)
         val x by androidx.compose.animation.core.animateDpAsState(
             w * selected, androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 500f), label = "tab",
         )
-        // indicador que se desliza
+        // indicador que se desliza (color liso, con sombra suave)
         Box(
             Modifier.offset(x = x).width(w).fillMaxHeight()
-                .clip(RoundedCornerShape(19.dp)).background(Brush.verticalGradient(listOf(Fx.TurqTop, Fx.TurqDeep)))
+                .shadow(4.dp, RoundedCornerShape(19.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                .clip(RoundedCornerShape(19.dp)).background(Turq)
         )
         Row(Modifier.fillMaxSize()) {
             labels.forEachIndexed { i, label ->
@@ -255,11 +256,47 @@ private fun TabPills(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier)
                     Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(19.dp))
                         .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onSelect(i) },
                     contentAlignment = Alignment.Center,
-                ) { Text(label, color = col, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (i == 0) RemoteTabIcon(col) else CastTabIcon(col)
+                        Spacer(Modifier.width(7.dp))
+                        Text(label, color = col, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
             }
         }
     }
 }
+
+/** Ícono de la pestaña Flow: un control remoto. */
+@Composable
+private fun RemoteTabIcon(c: Color) = Canvas(Modifier.size(16.dp)) {
+    val w = size.width; val h = size.height
+    drawRoundRect(c, topLeft = Offset(w * 0.28f, h * 0.04f), size = androidx.compose.ui.geometry.Size(w * 0.44f, h * 0.92f),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.16f), style = Stroke(width = w * 0.11f))
+    drawCircle(c, radius = w * 0.08f, center = Offset(w * 0.5f, h * 0.3f))
+    drawCircle(c, radius = w * 0.05f, center = Offset(w * 0.5f, h * 0.6f))
+    drawCircle(c, radius = w * 0.05f, center = Offset(w * 0.5f, h * 0.76f))
+}
+
+/** Ícono de la pestaña Chromecast: una pantalla con ondas en la esquina. */
+@Composable
+private fun CastTabIcon(c: Color) = Canvas(Modifier.size(16.dp)) {
+    val w = size.width; val h = size.height; val sw = w * 0.11f
+    val p = Path()
+    p.moveTo(w * 0.06f, h * 0.38f); p.lineTo(w * 0.06f, h * 0.14f); p.lineTo(w * 0.94f, h * 0.14f)
+    p.lineTo(w * 0.94f, h * 0.86f); p.lineTo(w * 0.6f, h * 0.86f)
+    drawPath(p, c, style = Stroke(width = sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    drawCircle(c, radius = w * 0.07f, center = Offset(w * 0.08f, h * 0.84f))
+    drawArc(c, -90f, 90f, false, topLeft = Offset(w * 0.08f - w * 0.26f, h * 0.84f - w * 0.26f),
+        size = androidx.compose.ui.geometry.Size(w * 0.52f, w * 0.52f), style = Stroke(width = sw, cap = StrokeCap.Round))
+    drawArc(c, -90f, 90f, false, topLeft = Offset(w * 0.08f - w * 0.46f, h * 0.84f - w * 0.46f),
+        size = androidx.compose.ui.geometry.Size(w * 0.92f, w * 0.92f), style = Stroke(width = sw, cap = StrokeCap.Round))
+}
+
+/** Ventanas con el mismo estilo que las tarjetas del control: fondo de tarjeta, esquinas de 24 y borde fino. */
+private val DialogShape = RoundedCornerShape(24.dp)
+private val DialogMod = Modifier.border(1.dp, Fx.CardEdge, DialogShape)
 
 /** The original Flowbox remote (unchanged behaviour). */
 @Composable
@@ -288,9 +325,14 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var editIndex by remember { mutableStateOf<Int?>(null) } // -1 = new shortcut
     val shortcuts by Ctl.shortcuts.collectAsState()
+    // Números plegados (por defecto): el control gana alto y todas las teclas quedan más grandes.
+    val uiPrefs = remember { ctx.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE) }
+    var numsOpen by remember { mutableStateOf(uiPrefs.getBoolean("nums_open", false)) }
+    val setNums: (Boolean) -> Unit = { v -> numsOpen = v; uiPrefs.edit().putBoolean("nums_open", v).apply() }
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp)) {
         // Fixed rows are sized in "units"; the D-pad takes all the height that is left.
-        val fixedH = 702f
+        // Teclado numérico abierto: 4 filas (232 unidades); plegado: una sola tecla «Números» (52).
+        val fixedH = if (numsOpen) 702f else 702f - 232f + 52f
         val u = min(maxHeight.value / (fixedH + 230f), maxWidth.value / 370f).dp
         Column(
             Modifier
@@ -367,14 +409,27 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(u * 14))
-            // Numbers: wide keys using the full width
-            val rows = listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9), listOf(-1, 0, -1))
-            rows.forEachIndexed { r, row ->
-                if (r > 0) Spacer(Modifier.height(u * 8))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(u * 10)) {
-                    for (n in row) {
-                        if (n < 0) Spacer(Modifier.weight(1f))
-                        else WideKey(u, Modifier.weight(1f), onFire = { Ctl.key(K.D0 + n) }) { TextLabel("$n", u, 24, FontWeight.Normal) }
+            // Numbers: wide keys using the full width. Se pliegan con «Ocultar» y se abren con «Números».
+            if (!numsOpen) {
+                WideKey(u, Modifier.fillMaxWidth(), onFire = { setNums(true) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextLabel("123", u, 18, FontWeight.Bold)
+                        Spacer(Modifier.width(u * 10))
+                        Text("Números", color = Fx.Sub, fontSize = sp(u, 15), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
+            } else {
+                val rows = listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9), listOf(-2, 0, -1))
+                rows.forEachIndexed { r, row ->
+                    if (r > 0) Spacer(Modifier.height(u * 8))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(u * 10)) {
+                        for (n in row) {
+                            if (n == -2) WideKey(u, Modifier.weight(1f), onFire = { setNums(false) }) {
+                                Text("Ocultar", color = Fx.Sub, fontSize = sp(u, 14), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                            else if (n < 0) Spacer(Modifier.weight(1f))
+                            else WideKey(u, Modifier.weight(1f), onFire = { Ctl.key(K.D0 + n) }) { TextLabel("$n", u, 24, FontWeight.Normal) }
+                        }
                     }
                 }
             }
@@ -388,6 +443,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
     if (UiState.showFlowInfo) {
         val current by Ctl.currentApp.collectAsState()
         AlertDialog(
+            modifier = DialogMod, shape = DialogShape, containerColor = Fx.Card, tonalElevation = 0.dp,
             onDismissRequest = { UiState.showFlowInfo = false },
             title = { Text("Conexión") },
             text = {
@@ -588,6 +644,7 @@ fun ShortcutDialog(index: Int, onClose: () -> Unit) {
     var testResult by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
+        modifier = DialogMod, shape = DialogShape, containerColor = Fx.Card, tonalElevation = 0.dp,
         onDismissRequest = onClose,
         title = { Text(if (editing == null) "Nuevo botón" else "Editar botón") },
         text = {
@@ -992,6 +1049,7 @@ fun FlowTestDialog(onClose: () -> Unit) {
     var media by remember { mutableStateOf(Ctl.mediaMode) }
     val modes = listOf("Play 126 / Pausa 127", "Play/Pausa (85) en los dos", "OK (23) en los dos")
     AlertDialog(
+        modifier = DialogMod, shape = DialogShape, containerColor = Fx.Card, tonalElevation = 0.dp,
         onDismissRequest = onClose,
         title = { Text("Probar con Flow") },
         text = {
@@ -1076,6 +1134,7 @@ fun KeyboardDialog(onClose0: () -> Unit) {
         }
     }
     AlertDialog(
+        modifier = DialogMod, shape = DialogShape, containerColor = Fx.Card, tonalElevation = 0.dp,
         onDismissRequest = onClose,
         title = { Text("Teclado") },
         text = {
@@ -1306,8 +1365,8 @@ private fun TvButton() {
     val view = LocalView.current
     var pressed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    // estado de la tele cada pocos segundos mientras la app está abierta
-    LaunchedEffect(tv) { while (tv != null) { if (!busy) Tv.refresh(); delay(4000) } }
+    // estado de la tele cada pocos segundos, solo mientras la app está a la vista (con la app cerrada no consulta nada)
+    LaunchedEffect(tv) { while (tv != null) { if (!busy && Ctl.isForeground) Tv.refresh(); delay(4000) } }
     val sc = pressScale(pressed)
     val lit by androidx.compose.animation.core.animateFloatAsState(if (on == true) 1f else 0f, label = "tvlit")
     Box(
@@ -1370,6 +1429,7 @@ private fun TvDialog(onClose: () -> Unit) {
     fun pick(f: Tv.Found) { ip = f.ip; mac = f.mac; name = f.name; msg = if (f.mac.isBlank()) "Encontré «${f.name}», pero no informó su MAC. Escribila (Configuración → Soporte → Acerca de este TV) y tocá Guardar." else "Encontré «${f.name}». Tocá Guardar." }
 
     AlertDialog(
+        modifier = DialogMod, shape = DialogShape, containerColor = Fx.Card, tonalElevation = 0.dp,
         onDismissRequest = onClose,
         title = { Text("Tele Samsung") },
         text = {

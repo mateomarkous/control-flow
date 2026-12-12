@@ -25,7 +25,8 @@ import kotlinx.coroutines.launch
 /**
  * Control de Flow en la notificación y en la pantalla bloqueada:
  * pausa/play, canal anterior/siguiente, volumen (también con los botones del celular).
- * Se cierra sola cuando la tele se apaga o cuando no se usa por un buen rato.
+ * Con la app cerrada no queda conectada: cada botón conecta, manda la tecla y corta a los 30 s.
+ * La notificación se cierra sola a los 10 minutos sin usarla.
  */
 class FlowService : Service() {
     companion object {
@@ -47,9 +48,7 @@ class FlowService : Service() {
             private set
 
         /** Minutos sin usar la notificación (con la app cerrada) hasta que se cierra sola. */
-        private const val IDLE_CLOSE_MS = 30 * 60_000L
-        /** Con la app cerrada y la pantalla prendida, se corta la conexión tras 2 minutos sin tocar nada. */
-        private const val IDLE_DISCONNECT_MS = 2 * 60_000L
+        private const val IDLE_CLOSE_MS = 10 * 60_000L
 
         /** El usuario puede apagar el control en la notificación desde la app. */
         fun enabled(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("flow_notif", true)
@@ -77,12 +76,21 @@ class FlowService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    /** Manda una tecla; si la conexión estaba cortada (pantalla bloqueada), primero se reconecta (1–2 s). */
-    private fun use(code: Int) {
+    /**
+     * Manda una tecla; si la conexión estaba cortada (lo normal con la app cerrada), primero se reconecta (1–2 s).
+     * Después de usarla, la conexión se corta sola a los 30 s si la app no está abierta.
+     */
+    private fun use(code: Int) = use { code }
+
+    /** La tecla se elige recién al conectar (así sabe qué app está en la tele). */
+    private fun use(code: () -> Int) {
         lastUse = System.currentTimeMillis()
-        if (Ctl.conn.value == Conn.Connected) Ctl.key(code)
-        else scope.launch { if (Ctl.ensureConnected(6_000)) Ctl.key(code) }
+        if (Ctl.conn.value == Conn.Connected) { Ctl.key(code()); Ctl.releaseLater() }
+        else scope.launch { if (Ctl.ensureConnected(6_000)) { Ctl.key(code()); Ctl.releaseLater() } }
     }
+
+    /** Pausa / play: en Flow, que ignora la tecla de Play/Pausa, manda OK (igual que el botón de la app). */
+    private fun playPause() = use { if (Ctl.flowOnScreen()) K.OK else MEDIA_PLAY_PAUSE }
 
     /** Al bloquear la pantalla se corta la conexión con el deco (ahorro de batería). */
     private val screenReceiver = object : android.content.BroadcastReceiver() {
@@ -106,8 +114,8 @@ class FlowService : Service() {
         }
         session = MediaSessionCompat(this, "ControlFlowDeco").apply {
             setCallback(object : MediaSessionCompat.Callback() {
-                override fun onPlay() { use(MEDIA_PLAY_PAUSE) }
-                override fun onPause() { use(MEDIA_PLAY_PAUSE) }
+                override fun onPlay() { playPause() }
+                override fun onPause() { playPause() }
                 override fun onSkipToNext() { use(K.CH_UP) }
                 override fun onSkipToPrevious() { use(K.CH_DOWN) }
                 override fun onCustomAction(action: String?, extras: android.os.Bundle?) {
@@ -136,21 +144,20 @@ class FlowService : Service() {
             })
         } catch (_: Exception) {}
         // Ahorro de batería: no le pregunta nada a la tele. Con la app abierta cuenta como uso;
-        // con la app cerrada corta la conexión a los 2 min sin tocar nada y se cierra a los 30 min.
+        // con la app cerrada la conexión se corta sola (Ctl.releaseLater) y la notificación se cierra a los 10 min.
         scope.launch {
             while (true) {
                 delay(60_000)
                 val now = System.currentTimeMillis()
                 if (Ctl.isForeground) { lastUse = now; continue }
                 if (now - lastUse > IDLE_CLOSE_MS) { finish(); break }
-                if (now - lastUse > IDLE_DISCONNECT_MS && Ctl.conn.value == Conn.Connected) Ctl.disconnect()
             }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            A_PLAY -> use(MEDIA_PLAY_PAUSE)
+            A_PLAY -> playPause()
             A_CH_UP -> use(K.CH_UP)
             A_CH_DOWN -> use(K.CH_DOWN)
             A_VOL_UP -> use(K.VOL_UP)

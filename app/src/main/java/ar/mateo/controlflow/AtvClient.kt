@@ -229,8 +229,9 @@ class RemoteSession(
     }
 
     private fun write(m: PB) {
+        if (closed) return
         val bytes = m.toBytes()
-        writer.execute {
+        exec {
             try {
                 socket?.let { Framing.write(it.outputStream, bytes) }
             } catch (e: Exception) {
@@ -256,7 +257,7 @@ class RemoteSession(
             // Letra por letra. YouTube se come las teclas del primer medio segundo (mientras pasa a
             // modo escritura), así que primero va un espacio de "despertador" y una pausa corta.
             key(62)
-            writer.execute { try { Thread.sleep(900) } catch (_: InterruptedException) {} }
+            exec { try { Thread.sleep(900) } catch (_: InterruptedException) {} }
             for (code in keyCodesFor(text)) key(code)
         }
     }
@@ -282,9 +283,17 @@ class RemoteSession(
         socket = null
     }
 
+    /** Manda una tarea al hilo de escritura; si la sesión ya se cerró, no hace nada (antes cerraba la app). */
+    private fun exec(task: () -> Unit) {
+        try { writer.execute { task() } } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
+    /** Se puede llamar más de una vez (al reconectar se cerraba dos veces y la app se cerraba sola). */
+    @Synchronized
     fun close() {
+        if (closed) return
         closed = true
-        writer.execute { shutdown() }
+        exec { shutdown() }
         writer.shutdown()
     }
 }
