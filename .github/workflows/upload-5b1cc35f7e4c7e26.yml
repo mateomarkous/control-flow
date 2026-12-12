@@ -1,0 +1,60 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desempaquetar actualización
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f update.tgz.b64 ]; then
+            base64 -d update.tgz.b64 | tar xz
+            git rm -q update.tgz.b64
+            git add -A
+            git commit -m "Aplicar actualización del código"
+            git push
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Firma (siempre la misma clave; nunca crea una nueva)
+        run: |
+          if [ -f release.jks.b64 ]; then
+            base64 -d release.jks.b64 > release.jks
+            echo "Clave tomada de release.jks.b64"
+          else
+            echo "::error::Falta release.jks.b64. No se crea una clave nueva porque Android no dejaria actualizar Control Flow."
+            exit 1
+          fi
+      - name: Compilar
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+      - run: cp app/build/outputs/apk/release/app-release.apk ControlFlow.apk
+      - name: Verificar que la firma sea la de siempre
+        run: python3 -I .github/firma.py ControlFlow.apk 0d7034fa3ebd2ea1ff54cd64c746157c77888fb1a0fb309084de18d714bc7206
+      # Ramas de prueba: solo compilan (el APK queda como archivo de la compilación, no se publica)
+      - if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ControlFlow-prueba
+          path: ControlFlow.apk
+      - if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: Control Flow v${{ github.run_number }}
+          files: ControlFlow.apk
+          make_latest: true
