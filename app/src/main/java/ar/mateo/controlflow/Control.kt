@@ -144,9 +144,10 @@ object Ctl {
             conn.value = st
             if (st == Conn.Connected) {
                 fails = 0
-                // Lo que se apretó mientras se conectaba, se manda ahora (antes se perdía)
-                val p = pending; val at = pendingAt; pending = null
-                if (p != null && System.currentTimeMillis() - at < 10_000) main.postDelayed(p, 400)
+                // Lo que se apretó mientras se conectaba se manda ahora, en orden (antes solo quedaba lo último)
+                val now = System.currentTimeMillis()
+                val list = synchronized(pending) { val l = pending.filter { now - it.second < 10_000 }; pending.clear(); l }
+                list.forEachIndexed { i, (a, _) -> main.postDelayed(a, 400L + i * 150L) }
             }
             if (st is Conn.Error) {
                 fails++
@@ -163,14 +164,19 @@ object Ctl {
         conn.value = Conn.Idle
     }
 
-    @Volatile private var pending: (() -> Unit)? = null
-    @Volatile private var pendingAt = 0L
+    /** Acciones apretadas sin conexión (hasta 12, valen 10 s): se mandan en orden al conectar. */
+    private val pending = ArrayList<Pair<() -> Unit, Long>>()
 
     /** Si no hay conexión, conecta y deja la acción esperando para mandarla apenas conecte. */
     private fun whenConnected(action: () -> Unit): RemoteSession? {
         val s = session
         if (s != null && conn.value == Conn.Connected) return s
-        pending = action; pendingAt = System.currentTimeMillis()
+        synchronized(pending) {
+            val now = System.currentTimeMillis()
+            pending.removeAll { now - it.second >= 10_000 }
+            if (pending.size >= 12) pending.removeAt(0)
+            pending.add(action to now)
+        }
         if (conn.value != Conn.Connecting) connect()
         return null
     }
@@ -458,9 +464,7 @@ object Ctl {
                         }
                     }
                 }
-                main.post {
-                    android.widget.Toast.makeText(app, "No pude abrir ${sc.name}. Mantené apretado el botón para probar otro link.", android.widget.Toast.LENGTH_LONG).show()
-                }
+                main.post { Scenes.toast(app, "No pude abrir ${sc.name}. Mantené apretado el botón para probar otro link.") }
             } finally { launching = false }
         }
     }
@@ -502,6 +506,15 @@ object Ctl {
     }
 
     fun cancelPairing() { pairing?.close(); pairing = null }
+
+    /** Después de restaurar una copia: vuelve a leer todo (certificado, deco y botones) y reconecta. */
+    fun reloadAfterRestore() {
+        synchronized(this) { ssl = null; keyStore = null }
+        loadShortcuts()
+        disconnect()
+        fails = 0
+        if (foreground) connect()
+    }
 }
 
 /** Finds Android TV boxes in the Wi-Fi network (the same way the Google TV app does). */

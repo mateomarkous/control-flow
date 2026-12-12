@@ -20,7 +20,7 @@
             android:layout_height="wrap_content"
             android:maxLines="1"
             android:text="Control Flow"
-            android:textColor="#FFF2F2F3"
+            android:textColor="@color/w_text"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -30,7 +30,7 @@
             android:layout_height="wrap_content"
             android:maxLines="1"
             android:text="Deco y tele"
-            android:textColor="#FF8E8E96"
+            android:textColor="@color/w_sub"
             android:textSize="12sp" />
     </LinearLayout>
 

@@ -69,6 +69,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -161,6 +164,7 @@ object UiState {
     var showFlowInfo by mutableStateOf(false)
     var showTv by mutableStateOf(false)
     var showFlowTest by mutableStateOf(false)
+    var showRespaldo by mutableStateOf(false)
 }
 
 @Composable
@@ -193,12 +197,16 @@ fun AppRoot() {
         ),
     ) {
         Surface(Modifier.fillMaxSize(), color = Bg) {
-            Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                TabSwitch(tab) { tab = it; prefs.edit().putInt("tab", it).apply() }
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    if (tab == 0) FlowTab() else CastScreen()
+            Box(Modifier.fillMaxSize().systemBarsPadding()) {
+                Column(Modifier.fillMaxSize()) {
+                    TabSwitch(tab) { tab = it; prefs.edit().putInt("tab", it).apply() }
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        if (tab == 0) FlowTab() else CastScreen()
+                    }
+                    if (UiState.showTv) TvDialog(onClose = { UiState.showTv = false })
                 }
-                if (UiState.showTv) TvDialog(onClose = { UiState.showTv = false })
+                // Avisos de la app: bajan debajo de la barra de arriba y se van solos
+                AvisoHost(Modifier.padding(top = 66.dp))
             }
         }
     }
@@ -352,11 +360,11 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                     if (!powerBusy) {
                         powerBusy = true
                         val both = Tv.saved.value != null
-                        if (both) android.widget.Toast.makeText(ctx, "Deco y tele…", android.widget.Toast.LENGTH_SHORT).show()
+                        val wait = if (both) Aviso.mostrar("Deco y tele…", Aviso.Tipo.Espera) else -1L
                         scope.launch {
                             val msg = Scenes.powerAll(ctx)
                             powerBusy = false
-                            Scenes.toast(ctx, msg)
+                            if (msg != null) Scenes.toast(ctx, msg) else Aviso.ocultar(wait)
                         }
                     }
                 }) { if (powerBusy) CircularProgressIndicator(Modifier.size(u * 20), color = Turq, strokeWidth = 2.dp) else PowerIcon(u) }
@@ -393,16 +401,44 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                 Rocker(u, "CH", { Ctl.key(K.CH_UP) }, { Ctl.key(K.CH_DOWN) }, top = { Chevron(u, up = true) }, bottom = { Chevron(u, up = false) })
             }
             Spacer(Modifier.height(u * 14))
-            // App shortcuts: 4 per row, editable (long press), "+" to add
+            // App shortcuts: 4 per row. Mantener apretado y soltar = editar; mantener y arrastrar = cambiar de lugar.
             val tiles: List<Int> = shortcuts.indices.toList() + (if (shortcuts.size < 8) listOf(-1) else emptyList())
+            val bounds = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
+            var dragFrom by remember { mutableStateOf<Int?>(null) }
+            var dragOff by remember { mutableStateOf(Offset.Zero) }
+            var dragCenter by remember { mutableStateOf<Offset?>(null) }
+            val dropTarget: Int? = dragFrom?.let { from ->
+                val c = dragCenter?.plus(dragOff) ?: return@let null
+                shortcuts.indices.firstOrNull { it != from && bounds[it]?.contains(c) == true }
+            }
             tiles.chunked(4).forEachIndexed { r, row ->
                 if (r > 0) Spacer(Modifier.height(u * 8))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(u * 8)) {
+                // la fila del botón que se arrastra va por encima de las otras (si no, quedaría tapado al bajarlo)
+                Row(Modifier.fillMaxWidth().zIndex(if ((dragFrom ?: -9) in row) 1f else 0f), horizontalArrangement = Arrangement.spacedBy(u * 8)) {
                     for (i in row) {
                         if (i == -1) AddTile(u, Modifier.weight(1f)) { editIndex = -1 }
                         else {
                             val sc = shortcuts[i]
-                            ShortcutTile(u, sc, Modifier.weight(1f), onTap = { Ctl.openShortcut(i) }, onLongPress = { editIndex = i })
+                            val isDragged = dragFrom == i
+                            ShortcutTile(
+                                u, sc,
+                                Modifier.weight(1f)
+                                    .onGloballyPositioned { bounds[i] = it.boundsInRoot() }
+                                    .zIndex(if (isDragged) 1f else 0f)
+                                    .graphicsLayer { if (isDragged) { translationX = dragOff.x; translationY = dragOff.y } },
+                                dragging = isDragged, target = dropTarget == i,
+                                onTap = { Ctl.openShortcut(i) }, onLongPress = { editIndex = i },
+                                onDragStart = { dragFrom = i; dragOff = Offset.Zero; dragCenter = bounds[i]?.center },
+                                onDrag = { d -> dragOff += d },
+                                onDragEnd = {
+                                    val to = dropTarget
+                                    dragFrom = null; dragOff = Offset.Zero; dragCenter = null
+                                    if (to != null && to != i) {
+                                        val l = Ctl.shortcuts.value.toMutableList()
+                                        if (i in l.indices && to in l.indices) { val item = l.removeAt(i); l.add(to, item); Ctl.saveShortcuts(l) }
+                                    }
+                                },
+                            )
                         }
                     }
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -438,6 +474,7 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
 
     if (showKeyboard) KeyboardDialog(onClose0 = { showKeyboard = false })
     if (UiState.showFlowTest) FlowTestDialog(onClose = { UiState.showFlowTest = false })
+    if (UiState.showRespaldo) RespaldoDialog(onClose = { UiState.showRespaldo = false })
     editIndex?.let { idx -> ShortcutDialog(idx, onClose = { editIndex = null }) }
 
     if (UiState.showFlowInfo) {
@@ -472,6 +509,9 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
                     }
                     TextButton(onClick = { UiState.showFlowInfo = false; UiState.showFlowTest = true }, modifier = Modifier.padding(top = 8.dp)) {
                         Text("Probar con Flow (botón flow, Play/Pausa, teclado)", fontSize = 13.sp)
+                    }
+                    TextButton(onClick = { UiState.showFlowInfo = false; UiState.showRespaldo = true }) {
+                        Text("Copia de seguridad (guardar o restaurar)", fontSize = 13.sp)
                     }
                 }
             },
@@ -576,26 +616,65 @@ fun WideKey(u: Dp, modifier: Modifier, repeat: Boolean = false, onFire: () -> Un
 }
 
 @Composable
-fun ShortcutTile(u: Dp, sc: Ctl.Shortcut, modifier: Modifier, onTap: () -> Unit, onLongPress: () -> Unit) {
+fun ShortcutTile(
+    u: Dp, sc: Ctl.Shortcut, modifier: Modifier,
+    dragging: Boolean = false, target: Boolean = false,
+    onTap: () -> Unit, onLongPress: () -> Unit,
+    onDragStart: () -> Unit = {}, onDrag: (Offset) -> Unit = {}, onDragEnd: () -> Unit = {},
+) {
     var pressed by remember { mutableStateOf(false) }
     val tap by rememberUpdatedState(onTap)
     val long by rememberUpdatedState(onLongPress)
+    val dStart by rememberUpdatedState(onDragStart)
+    val dMove by rememberUpdatedState(onDrag)
+    val dEnd by rememberUpdatedState(onDragEnd)
     val view = LocalView.current
     val shape = RoundedCornerShape(u * 18)
-    val scale = pressScale(pressed, 0.94f)
+    val lift by androidx.compose.animation.core.animateFloatAsState(if (dragging) 1.06f else 1f, label = "lift")
+    val scale = pressScale(pressed, 0.94f) * lift
     val brand = ShortcutColors.getOrElse(sc.color) { ShortcutColors[1] }
     // los colores muy oscuros (negro, azul noche) se muestran turquesa para que se distingan del fondo
     val dot = if (brand.red + brand.green + brand.blue < 0.45f) Turq else brand
     Row(
         modifier.height(u * 46)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .keySurface(shape, pressed, elevation = 8.dp)
+            .keySurface(shape, pressed, elevation = if (dragging) 22.dp else 8.dp)
+            .let { if (target) it.border(2.dp, Turq, shape) else it }
             .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-                    onTap = { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); tap() },
-                    onLongPress = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); long() },
-                )
+                // Tocar = abrir · mantener y soltar = editar · mantener y mover = arrastrar a otro lugar
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    val slop = viewConfiguration.touchSlop
+                    var released = false
+                    var movedEarly = false
+                    val beforeHold = withTimeoutOrNull(400) {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) { released = true; break }
+                            if ((c.position - down.position).getDistance() > slop * 2) { movedEarly = true; break }
+                        }
+                    }
+                    if (beforeHold != null) {
+                        pressed = false
+                        if (released && !movedEarly) { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); tap() }
+                        return@awaitEachGesture
+                    }
+                    pressed = false
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    var moving = false
+                    var start: Offset? = null
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) break
+                        val st = start ?: c.position.also { start = it }
+                        if (!moving && (c.position - st).getDistance() > slop) { moving = true; dStart() }
+                        if (moving) { c.consume(); dMove(c.position - c.previousPosition) }
+                    }
+                    if (moving) dEnd() else long()
+                }
             }
             .padding(horizontal = u * 8),
         horizontalArrangement = Arrangement.Center,
@@ -653,16 +732,14 @@ fun ShortcutDialog(index: Int, onClose: () -> Unit) {
                     value = name, onValueChange = { name = it.take(14) }, singleLine = true,
                     label = { Text("Nombre del botón") }, modifier = Modifier.fillMaxWidth(),
                 )
-                Text("1. Abrí la app en la tele con el control y tocá:", color = Color(0xFFAAAAAA), fontSize = 13.sp)
-                Button(
-                    onClick = { current?.let { pkg = it; link = Ctl.defaultLinkFor(it); testResult = null } },
-                    enabled = current != null,
-                    colors = ButtonDefaults.buttonColors(containerColor = Turq),
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (current != null) "Usar la app en pantalla" else "Esperando a que el deco informe la app…", fontSize = 14.sp) }
-                current?.let { Text("En pantalla ahora: $it", color = Color(0xFF8BD9A9), fontSize = 12.sp) }
+                Text("1. Abrí la app en la tele con el control y tocá:", color = Fx.Sub, fontSize = 13.sp)
+                FxButton(
+                    if (current != null) "Usar la app en pantalla" else "Esperando a que el deco informe la app…",
+                    Modifier.fillMaxWidth(), primary = true, enabled = current != null, busy = current == null,
+                ) { current?.let { pkg = it; link = Ctl.defaultLinkFor(it); testResult = null } }
+                current?.let { Text("En pantalla ahora: ${Scenes.appLabel(it) ?: it}  ·  $it", color = Fx.Green, fontSize = 12.sp) }
                 pkg?.let { Text("App elegida: $it", color = Label, fontSize = 13.sp) }
-                Text("2. Link para abrirla (el deco abre apps con links):", color = Color(0xFFAAAAAA), fontSize = 13.sp)
+                Text("2. Link para abrirla (el deco abre apps con links):", color = Fx.Sub, fontSize = 13.sp)
                 OutlinedTextField(
                     value = link, onValueChange = { link = it.trim(); testResult = null }, singleLine = true,
                     label = { Text("Link") }, modifier = Modifier.fillMaxWidth(),
@@ -670,42 +747,43 @@ fun ShortcutDialog(index: Int, onClose: () -> Unit) {
                 )
                 val suggestions = pkg?.let { Ctl.knownLinks[it] }.orEmpty()
                 if (suggestions.isNotEmpty()) {
-                    Text("Links sugeridos (tocá uno):", color = Color(0xFFAAAAAA), fontSize = 12.sp)
+                    Text("Links sugeridos (tocá uno):", color = Fx.Sub, fontSize = 12.sp)
                     for (sug in suggestions) {
                         Text(sug, color = Turq, fontSize = 13.sp, modifier = Modifier.clickable { link = sug; testResult = null }.padding(vertical = 2.dp))
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
+                    FxButton("Probar", enabled = link.isNotBlank()) {
                         testResult = "Probando…"
                         Ctl.testLaunch(link, pkg) { ok ->
-                            testResult = when (ok) { true -> "✓ Abrió la app"; false -> "✗ No abrió, probá otro link"; null -> "Enviado (no puedo verificar sin app elegida)" }
+                            testResult = when (ok) { true -> "ok:Abrió la app"; false -> "err:No abrió, probá otro link"; null -> "Enviado (no puedo verificar sin app elegida)" }
                         }
-                    }, enabled = link.isNotBlank()) { Text("Probar") }
-                    testResult?.let { Text(it, fontSize = 13.sp, color = if (it.startsWith("✓")) Color(0xFF8BD9A9) else if (it.startsWith("✗")) Color(0xFFEF6F6C) else Label) }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    testResult?.let { r ->
+                        val tipo = when { r.startsWith("ok:") -> Aviso.Tipo.Ok; r.startsWith("err:") -> Aviso.Tipo.Error; r == "Probando…" -> Aviso.Tipo.Espera; else -> Aviso.Tipo.Info }
+                        StatusLine(r.substringAfter(':'), tipo, Modifier.weight(1f))
+                    }
                 }
-                Text("Color del nombre", color = Label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ShortcutColors.forEachIndexed { i, c ->
-                        Box(
-                            Modifier.size(26.dp).clip(CircleShape).background(c)
-                                .border(if (i == color) 3.dp else 1.dp, if (i == color) Turq else Color(0x55FFFFFF), CircleShape)
-                                .clickable { color = i }
-                        )
+                // El color solo se usa en el puntito cuando la app no tiene ícono en el celular
+                val ctxD = LocalContext.current
+                val hasIcon = remember(name, link, pkg) { AppIcons.forShortcut(ctxD, Ctl.Shortcut(name.ifBlank { "x" }, link, color, pkg)) != null }
+                if (!hasIcon) {
+                    Text("Color del nombre", color = Label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ShortcutColors.forEachIndexed { i, c ->
+                            Box(
+                                Modifier.size(26.dp).clip(CircleShape).background(c)
+                                    .border(if (i == color) 3.dp else 1.dp, if (i == color) Turq else Color(0x55FFFFFF), CircleShape)
+                                    .clickable { color = i }
+                            )
+                        }
                     }
                 }
                 if (editing != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = {
-                            if (index > 0) { val l = list.toMutableList(); val t = l[index]; l[index] = l[index - 1]; l[index - 1] = t; Ctl.saveShortcuts(l); onClose() }
-                        }, enabled = index > 0) { Text("◀ Mover") }
-                        TextButton(onClick = {
-                            if (index < list.size - 1) { val l = list.toMutableList(); val t = l[index]; l[index] = l[index + 1]; l[index + 1] = t; Ctl.saveShortcuts(l); onClose() }
-                        }, enabled = index < list.size - 1) { Text("Mover ▶") }
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { Ctl.saveShortcuts(list.filterIndexed { i, _ -> i != index }); onClose() }) {
-                            Text("Borrar", color = Color(0xFFEF6F6C))
-                        }
+                    Text("Para cambiarlo de lugar, mantenelo apretado en el control y arrastralo.", color = Fx.Sub, fontSize = 12.sp)
+                    FxButton("Borrar botón", Modifier.fillMaxWidth(), danger = true) {
+                        Ctl.saveShortcuts(list.filterIndexed { i, _ -> i != index }); onClose()
                     }
                 }
             }
@@ -1054,7 +1132,7 @@ fun FlowTestDialog(onClose: () -> Unit) {
         title = { Text("Probar con Flow") },
         text = {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                Text("Tocá «Probar» en cada opción mirando la tele. La que funcione, marcala con el círculo: queda guardada.", color = Color(0xFFAAAAAA), fontSize = 13.sp)
+                Text("Tocá «Probar» en cada opción mirando la tele. La que funcione, marcala con el círculo: queda guardada.", color = Fx.Sub, fontSize = 13.sp)
                 FtTitle("Botón flow", "Desde otra app (por ejemplo YouTube), ¿cuál te lleva a Flow?")
                 Ctl.flowWays.forEachIndexed { i, w ->
                     FtOption(haptic, way == i, w.label, w.detail, onTry = { Ctl.sendFlowWay(i) }, onPick = { way = i; Ctl.flowWay = i })
@@ -1077,8 +1155,8 @@ fun FlowTestDialog(onClose: () -> Unit) {
                 }
                 FtTitle("Teclado", "Abrí la búsqueda de Flow y probá cuál escribe «abc».")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    Button(onClick = { haptic(); Ctl.sendText("abc", letterByLetter = false) }) { Text("Rápido") }
-                    Button(onClick = { haptic(); Ctl.sendText("abc", letterByLetter = true) }, colors = ButtonDefaults.buttonColors(containerColor = Turq)) { Text("Letra por letra") }
+                    FxButton("Rápido") { Ctl.sendText("abc", letterByLetter = false) }
+                    FxButton("Letra por letra", primary = true) { Ctl.sendText("abc", letterByLetter = true) }
                 }
             }
         },
@@ -1139,7 +1217,7 @@ fun KeyboardDialog(onClose0: () -> Unit) {
         title = { Text("Teclado") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Primero abrí la búsqueda en la tele (que aparezca su teclado). Después escribí acá.", color = Color(0xFFAAAAAA), fontSize = 13.sp)
+                Text("Primero abrí la búsqueda en la tele (que aparezca su teclado). Después escribí acá.", color = Fx.Sub, fontSize = 13.sp)
                 OutlinedTextField(
                     value = text, onValueChange = { text = it }, singleLine = true,
                     placeholder = { Text("¿Qué querés buscar?") },
@@ -1151,17 +1229,16 @@ fun KeyboardDialog(onClose0: () -> Unit) {
                 // aprieta lo que esté marcado (el micrófono, un menú), así que ahí se muestra solo «Enviar».
                 val enterOk = !flowMode && !letters && Ctl.imeActive()
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { send(search = false) }, enabled = text.isNotEmpty(),
-                        colors = if (enterOk) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(containerColor = Turq)) { Text("Enviar") }
-                    if (enterOk) Button(onClick = { send(search = true) }, colors = ButtonDefaults.buttonColors(containerColor = Turq)) { Text("Buscar ⏎") }
+                    FxButton("Enviar", primary = !enterOk, enabled = text.isNotEmpty()) { send(search = false) }
+                    if (enterOk) FxButton("Buscar", primary = true, icon = { c -> SearchIcon(c, 15.dp) }) { send(search = true) }
                     Spacer(Modifier.weight(1f))
-                    RoundKey(1.dp, 44, repeat = true, onFire = { Ctl.key(67) }) { Text("⌫", color = Label, fontSize = 18.sp) }
+                    RoundKey(1.dp, 46, repeat = true, onFire = { Ctl.key(67) }) { BackspaceIcon(Label, 16.dp) }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Teclado de Flow", color = Label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text(if (flowMode) "El control mueve el cursor por el teclado de Flow (despacio). Antes dejá marcada la «a». Cerrar lo corta." else "Para la búsqueda de Flow (se prende sola si estás en Flow).",
-                            color = Color(0xFFAAAAAA), fontSize = 12.sp)
+                            color = Fx.Sub, fontSize = 12.sp)
                     }
                     androidx.compose.material3.Switch(
                         checked = flowMode, onCheckedChange = { flowMode = it },
@@ -1171,7 +1248,7 @@ fun KeyboardDialog(onClose0: () -> Unit) {
                 if (!flowMode) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Letra por letra", color = Label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Probalo si el texto no aparece en la tele. YouTube anda en modo rápido.", color = Color(0xFFAAAAAA), fontSize = 12.sp)
+                        Text("Probalo si el texto no aparece en la tele. YouTube anda en modo rápido.", color = Fx.Sub, fontSize = 12.sp)
                     }
                     androidx.compose.material3.Switch(
                         checked = letters,
@@ -1180,7 +1257,7 @@ fun KeyboardDialog(onClose0: () -> Unit) {
                     )
                 }
                 lastSent?.let {
-                    Text("Enviado: \"$it\"", color = Color(0xFF8BD9A9), fontSize = 13.sp)
+                    StatusLine("Enviado: «$it»", Aviso.Tipo.Ok)
                     if (!letters && !flowMode) TextButton(onClick = { letters = true; Ctl.rememberLetterByLetter(true); Ctl.sendText(it, letterByLetter = true) }) {
                         Text("¿No apareció en la tele? Mandarlo letra por letra", fontSize = 13.sp)
                     }
@@ -1284,7 +1361,7 @@ fun SetupScreen(repairHost: String?, onDone: () -> Unit, onCancel: (() -> Unit)?
         when (step) {
             0 -> {
                 Text("Elegí tu Flowbox", color = Label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("El celular tiene que estar en el mismo Wi-Fi que el deco.", color = Color(0xFFAAAAAA), fontSize = 14.sp)
+                Text("El celular tiene que estar en el mismo Wi-Fi que el deco.", color = Fx.Sub, fontSize = 14.sp)
                 if (devices.isEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Turq)
@@ -1297,19 +1374,19 @@ fun SetupScreen(repairHost: String?, onDone: () -> Unit, onCancel: (() -> Unit)?
                         Modifier.fillMaxWidth().cardSurface(RoundedCornerShape(22.dp), 12.dp).clickable { begin(d) }.padding(18.dp)
                     ) {
                         Text(d.name, color = Label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text(d.host, color = Color(0xFF9A9A9A), fontSize = 13.sp)
+                        Text(d.host, color = Fx.Sub, fontSize = 13.sp)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("¿No aparece? Escribí la IP del deco:", color = Color(0xFFAAAAAA), fontSize = 14.sp)
+                Text("¿No aparece? Escribí la IP del deco:", color = Fx.Sub, fontSize = 14.sp)
                 OutlinedTextField(
                     value = manualIp, onValueChange = { manualIp = it.trim() }, singleLine = true,
                     label = { Text("Ej: 192.168.0.25") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(onClick = { if (manualIp.isNotBlank()) begin(Discovery.Dev("Flowbox", manualIp)) }, enabled = manualIp.isNotBlank()) {
-                    Text("Conectar a esta IP")
+                FxButton("Conectar a esta IP", Modifier.fillMaxWidth(), primary = true, enabled = manualIp.isNotBlank()) {
+                    begin(Discovery.Dev("Flowbox", manualIp))
                 }
             }
             1 -> {
@@ -1321,7 +1398,7 @@ fun SetupScreen(repairHost: String?, onDone: () -> Unit, onCancel: (() -> Unit)?
             }
             2, 3 -> {
                 Text("Mirá la tele", color = Label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("Aparece un código de 6 caracteres. Escribilo acá:", color = Color(0xFFAAAAAA), fontSize = 14.sp)
+                Text("Aparece un código de 6 caracteres. Escribilo acá:", color = Fx.Sub, fontSize = 14.sp)
                 OutlinedTextField(
                     value = code,
                     onValueChange = { v -> code = v.uppercase().filter { it in "0123456789ABCDEF" }.take(6) },
@@ -1330,22 +1407,20 @@ fun SetupScreen(repairHost: String?, onDone: () -> Unit, onCancel: (() -> Unit)?
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(
-                    onClick = {
-                        val t = target ?: return@Button
-                        step = 3; error = null
-                        Ctl.finishPairing(t.host, t.name, code) { err ->
-                            if (err == null) onDone() else { error = err; step = 2 }
-                        }
-                    },
-                    enabled = code.length == 6 && step == 2,
-                    colors = ButtonDefaults.buttonColors(containerColor = Turq),
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                ) { Text(if (step == 3) "Vinculando…" else "Vincular", fontSize = 17.sp) }
+                FxButton(
+                    if (step == 3) "Vinculando…" else "Vincular", Modifier.fillMaxWidth().height(54.dp),
+                    primary = true, enabled = code.length == 6 && step == 2, busy = step == 3,
+                ) {
+                    val t = target ?: return@FxButton
+                    step = 3; error = null
+                    Ctl.finishPairing(t.host, t.name, code) { err ->
+                        if (err == null) onDone() else { error = err; step = 2 }
+                    }
+                }
                 TextButton(onClick = { Ctl.cancelPairing(); step = 0 }) { Text("Elegir otro deco") }
             }
         }
-        error?.let { Text(it, color = Color(0xFFEF6F6C), fontSize = 14.sp) }
+        error?.let { StatusLine(it, Aviso.Tipo.Error) }
         if (onCancel != null && step != 3) {
             TextButton(onClick = onCancel) { Text("Volver al control") }
         }
@@ -1384,15 +1459,14 @@ private fun TvButton() {
                         busy = true
                         scope.launch {
                             val wasOn = Tv.refresh() == true
-                            android.widget.Toast.makeText(ctx, if (wasOn) "Apagando la tele…" else "Prendiendo la tele…", android.widget.Toast.LENGTH_SHORT).show()
+                            val wait = Aviso.mostrar(if (wasOn) "Apagando la tele…" else "Prendiendo la tele…", Aviso.Tipo.Espera)
                             val ok = if (wasOn) Tv.powerOff() else Tv.powerOn()
                             busy = false
-                            if (!ok) android.widget.Toast.makeText(
-                                ctx,
+                            if (!ok) Aviso.mostrar(
                                 if (wasOn) "No se apagó. Mantené apretado el botón TV y tocá Guardar con la tele prendida para vincularla."
                                 else "Mandé la orden. Si no se prendió, mantené apretado el botón TV para revisar.",
-                                android.widget.Toast.LENGTH_LONG,
-                            ).show()
+                                Aviso.Tipo.Error,
+                            ) else Aviso.ocultar(wait)
                         }
                     },
                     onLongPress = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); UiState.showTv = true },
@@ -1438,29 +1512,31 @@ private fun TvDialog(onClose: () -> Unit) {
                     "Este botón prende y apaga la tele por Wi-Fi.\n\n" +
                         "1. En la tele activá: Configuración → General → Red → Configuración experta → «Encender con dispositivo móvil».\n" +
                         "2. Con la tele PRENDIDA y en el mismo Wi-Fi que el celular, tocá «Buscar mi tele».",
-                    color = Color(0xFFBBBBBB), fontSize = 13.sp,
+                    color = Fx.Sub, fontSize = 13.sp,
                 )
                 Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = {
-                        searching = true; results = null; msg = null
-                        scope.launch {
-                            val r = Tv.discover()
-                            searching = false; results = r
-                            if (r.size == 1) pick(r[0])
-                            if (r.isEmpty()) msg = "No encontré ninguna tele. ¿Está prendida y en el mismo Wi-Fi? También podés escribir la IP."
-                        }
-                    },
-                    enabled = !searching, modifier = Modifier.fillMaxWidth(),
+                FxButton(
+                    if (searching) "Buscando…" else "Buscar mi tele", Modifier.fillMaxWidth(),
+                    primary = true, enabled = !searching, busy = searching,
                 ) {
-                    if (searching) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)); Text("Buscando…") }
-                    else Text("Buscar mi tele")
+                    searching = true; results = null; msg = null
+                    scope.launch {
+                        val r = Tv.discover()
+                        searching = false; results = r
+                        if (r.size == 1) pick(r[0])
+                        if (r.isEmpty()) msg = "No encontré ninguna tele. ¿Está prendida y en el mismo Wi-Fi? También podés escribir la IP."
+                    }
                 }
                 results?.takeIf { it.size > 1 }?.forEach { f ->
-                    Text(
-                        "• ${f.name}  (${f.ip})", color = Turq, fontSize = 14.sp,
-                        modifier = Modifier.fillMaxWidth().clickable { pick(f) }.padding(vertical = 8.dp),
-                    )
+                    Spacer(Modifier.height(8.dp))
+                    CardRow(onClick = { pick(f) }) {
+                        Dot(if (f.ip == ip) Turq else Fx.Sub)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(f.name, color = Label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(f.ip, color = Fx.Sub, fontSize = 12.sp)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(ip, { ip = it.trim() }, label = { Text("IP de la tele") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1473,15 +1549,23 @@ private fun TvDialog(onClose: () -> Unit) {
                 }) { Text("Leer datos desde esta IP") }
                 OutlinedTextField(mac, { mac = it }, label = { Text("MAC de la tele") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text("La MAC se completa sola al buscar. Si la tele está conectada por cable, usá la MAC de cable (Configuración → Soporte → Acerca de este TV).",
-                    color = Color(0xFF8A8A8A), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                msg?.let { Text(it, color = Color(0xFFDDDDDD), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
+                    color = Fx.Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                msg?.let { m ->
+                    val tipo = when {
+                        m.startsWith("ok:") -> Aviso.Tipo.Ok
+                        m.startsWith("No ") || m.startsWith("La MAC") || m.startsWith("Falta") || m.startsWith("La tele no") -> Aviso.Tipo.Error
+                        m.endsWith("…") -> Aviso.Tipo.Espera
+                        else -> Aviso.Tipo.Info
+                    }
+                    StatusLine(m.removePrefix("ok:"), tipo, Modifier.padding(top = 10.dp))
+                }
                 if (saved != null) {
                     Spacer(Modifier.height(6.dp))
                     TextButton(enabled = !testing, onClick = {
                         testing = true; msg = "Mandando la orden de prender…"
                         scope.launch {
                             val ok = Tv.powerOn(); testing = false
-                            msg = (if (ok) "✓ La tele respondió prendida." else "No prendió. Revisá que «Encender con dispositivo móvil» esté activado.") + "\n(" + Tv.lastLog + ")"
+                            msg = (if (ok) "ok:La tele respondió prendida." else "No prendió. Revisá que «Encender con dispositivo móvil» esté activado.") + "\n(" + Tv.lastLog + ")"
                         }
                     }) { Text(if (testing) "Probando…" else "Probar prender") }
                     var closeHome by remember { mutableStateOf(Tv.closeHome) }
@@ -1496,7 +1580,7 @@ private fun TvDialog(onClose: () -> Unit) {
                             colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Turq, checkedThumbColor = Fx.OnTurq),
                         )
                     }
-                    TextButton(onClick = { Tv.forget(); ip = ""; mac = ""; msg = "Tele olvidada." }) { Text("Olvidar esta tele", color = Color(0xFFEF6F6C)) }
+                    TextButton(onClick = { Tv.forget(); ip = ""; mac = ""; msg = "Tele olvidada." }) { Text("Olvidar esta tele", color = Fx.Red) }
                 }
             }
         },
@@ -1512,7 +1596,7 @@ private fun TvDialog(onClose: () -> Unit) {
                         msg = "Guardada. Mirá la tele: si aparece un cartel pidiendo permiso, elegí «Permitir» con el control."
                         scope.launch {
                             val ok = Tv.pair(ip); testing = false
-                            msg = if (ok) "✓ Tele vinculada. Ya podés apagarla con el control y probar el botón TV."
+                            msg = if (ok) "ok:Tele vinculada. Ya podés apagarla con el control y probar el botón TV."
                                   else "Guardada, pero no se pudo vincular por red (¿la tele está prendida?). Igual se va a intentar prender por Wi-Fi."
                         }
                     }

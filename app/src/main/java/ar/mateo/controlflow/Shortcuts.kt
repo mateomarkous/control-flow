@@ -55,7 +55,7 @@ private object W {
     fun powerAll(receiver: android.content.BroadcastReceiver, app: Context) {
         if (powerBusy) return
         powerBusy = true
-        Scenes.toast(app, "Deco y tele…")
+        Scenes.toast(app, "Deco y tele…", Aviso.Tipo.Espera)
         run(receiver) {
             try { Scenes.toast(app, Scenes.powerAll(app)) } finally { powerBusy = false; refreshAll(app) }
         }

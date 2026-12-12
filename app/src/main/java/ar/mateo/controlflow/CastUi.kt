@@ -261,7 +261,11 @@ fun CastRemote(st: CastState, onChange: () -> Unit) {
                 Box(
                     Modifier.keySurface(RoundedCornerShape(16.dp), false, elevation = 6.dp)
                         .clickable { CastCtl.stopApp() }.padding(horizontal = 12.dp, vertical = 8.dp)
-                ) { Text("■ Cortar", color = CLabel, fontSize = 13.sp) }
+                ) {
+                    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                        StopIcon(CLabel, 10.dp); Spacer(Modifier.width(7.dp)); Text("Cortar", color = CLabel, fontSize = 13.sp)
+                    }
+                }
                 Spacer(Modifier.width(6.dp))
             }
             TextButton(onClick = onChange) { Text("Cambiar", color = CTurq, fontWeight = FontWeight.SemiBold) }
@@ -451,7 +455,7 @@ fun CastPicker(onPicked: () -> Unit, onCancel: (() -> Unit)?) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Elegí tu Chromecast", color = CLabel, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-        Text("El celular tiene que estar en el mismo Wi-Fi.", color = Color(0xFFAAAAAA), fontSize = 14.sp)
+        Text("El celular tiene que estar en el mismo Wi-Fi.", color = CGrey, fontSize = 14.sp)
         if (devices.isEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CTurq)
@@ -470,15 +474,15 @@ fun CastPicker(onPicked: () -> Unit, onCancel: (() -> Unit)?) {
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text("¿No aparece? Escribí su IP:", color = Color(0xFFAAAAAA), fontSize = 14.sp)
+        Text("¿No aparece? Escribí su IP:", color = CGrey, fontSize = 14.sp)
         OutlinedTextField(
             value = manualIp, onValueChange = { manualIp = it.trim() }, singleLine = true,
             label = { Text("Ej: 192.168.0.30") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
         )
-        Button(onClick = { CastCtl.choose(manualIp, "Chromecast"); onPicked() }, enabled = manualIp.isNotBlank()) {
-            Text("Usar esta IP")
+        FxButton("Usar esta IP", Modifier.fillMaxWidth(), primary = true, enabled = manualIp.isNotBlank()) {
+            CastCtl.choose(manualIp, "Chromecast"); onPicked()
         }
         if (onCancel != null) TextButton(onClick = onCancel) { Text("Volver") }
     }

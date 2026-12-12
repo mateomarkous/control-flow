@@ -16,7 +16,7 @@ object Scenes {
         if (pkg.isNullOrBlank()) return null
         Ctl.shortcuts.value.firstOrNull { it.packageName() == pkg }?.let { return it.name }
         return when (pkg) {
-            "ar.com.flow.androidtv_stb" -> "Flow"
+            "ar.com.flow.androidtv_stb", "ar.com.flow.androidtv" -> "Flow"
             "com.netflix.ninja" -> "Netflix"
             "com.google.android.youtube.tv", "com.google.android.youtube.tvkids" -> "YouTube"
             "com.amazon.amazonvideo.livingroom" -> "Prime Video"
@@ -102,8 +102,10 @@ object Scenes {
         return if (ok) null else if (on) "La tele no se apagó." else "La tele no se prendió."
     }
 
-    fun toast(ctx: Context, msg: String?) {
+    /** Aviso: con la app a la vista, la píldora de la app; con la app cerrada (widget, acceso rápido), el cartel de Android. */
+    fun toast(ctx: Context, msg: String?, tipo: Aviso.Tipo = Aviso.Tipo.Error) {
         if (msg == null) return
+        if (Ctl.isForeground) { Aviso.mostrar(msg, tipo); return }
         try { android.widget.Toast.makeText(ctx.applicationContext, msg, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {}
     }
 }

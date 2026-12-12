@@ -61,6 +61,14 @@ object Tv {
         AppScope.launch { isOn.collect { TvWidget.refreshAll(app); PowerWidget.refreshAll(app); BigWidget.refreshAll(app) } }
     }
 
+    /** Vuelve a leer la tele guardada (después de restaurar una copia). */
+    fun reload(ctx: Context) {
+        init(ctx)
+        val ip = prefs.getString("ip", null); val mac = prefs.getString("mac", null)
+        saved.value = if (!ip.isNullOrBlank() && !mac.isNullOrBlank()) Found(ip, prefs.getString("name", "Tele Samsung") ?: "Tele Samsung", mac) else null
+        isOn.value = null
+    }
+
     fun save(f: Found) {
         prefs.edit().putString("ip", f.ip).putString("mac", f.mac).putString("name", f.name).apply()
         saved.value = f
