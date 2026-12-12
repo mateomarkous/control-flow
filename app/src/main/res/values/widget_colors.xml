@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colores de los widgets con el celular en tema claro (en tema oscuro: values-night). -->
+<resources>
+    <color name="w_bg_top">#FFFFFFFF</color>
+    <color name="w_bg_bottom">#FFF2F3F5</color>
+    <color name="w_bg_edge">#14000000</color>
+    <color name="w_key_top">#FFF4F5F7</color>
+    <color name="w_key_bottom">#FFE6E8EB</color>
+    <color name="w_key_edge">#1A000000</color>
+    <color name="w_circle_bottom">#FFE9EBEE</color>
+    <color name="w_text">#FF16171A</color>
+    <color name="w_sub">#FF6B6F76</color>
+    <color name="w_icon">#FF16171A</color>
+</resources>

@@ -25,7 +25,7 @@
                 android:layout_height="wrap_content"
                 android:maxLines="1"
                 android:text="Control Flow"
-                android:textColor="#FFF2F2F3"
+                android:textColor="@color/w_text"
                 android:textSize="16sp"
                 android:textStyle="bold" />
             <TextView
@@ -34,7 +34,7 @@
                 android:layout_height="wrap_content"
                 android:maxLines="1"
                 android:text="Deco y tele"
-                android:textColor="#FF8E8E96"
+                android:textColor="@color/w_sub"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -102,13 +102,13 @@
                 android:layout_weight="1"
                 android:gravity="center"
                 android:text="+"
-                android:textColor="#FFF2F2F3"
+                android:textColor="@color/w_text"
                 android:textSize="24sp" />
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="VOL"
-                android:textColor="#FF8E8E96"
+                android:textColor="@color/w_sub"
                 android:textSize="10sp"
                 android:textStyle="bold" />
             <TextView
@@ -118,7 +118,7 @@
                 android:layout_weight="1"
                 android:gravity="center"
                 android:text="−"
-                android:textColor="#FFF2F2F3"
+                android:textColor="@color/w_text"
                 android:textSize="24sp" />
         </LinearLayout>
 
@@ -167,7 +167,7 @@
                         android:background="@drawable/widget_circle_dark"
                         android:gravity="center"
                         android:text="OK"
-                        android:textColor="#FFF2F2F3"
+                        android:textColor="@color/w_text"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                 <ImageView
@@ -207,13 +207,13 @@
                 android:layout_weight="1"
                 android:gravity="center"
                 android:text="+"
-                android:textColor="#FFF2F2F3"
+                android:textColor="@color/w_text"
                 android:textSize="24sp" />
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="CH"
-                android:textColor="#FF8E8E96"
+                android:textColor="@color/w_sub"
                 android:textSize="10sp"
                 android:textStyle="bold" />
             <TextView
@@ -223,7 +223,7 @@
                 android:layout_weight="1"
                 android:gravity="center"
                 android:text="−"
-                android:textColor="#FFF2F2F3"
+                android:textColor="@color/w_text"
                 android:textSize="24sp" />
         </LinearLayout>
 
