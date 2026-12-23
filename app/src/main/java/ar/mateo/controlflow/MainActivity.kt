@@ -1460,7 +1460,7 @@ private fun TvButton() {
                         scope.launch {
                             val wasOn = Tv.refresh() == true
                             val wait = Aviso.mostrar(if (wasOn) "Apagando la tele…" else "Prendiendo la tele…", Aviso.Tipo.Espera)
-                            val ok = if (wasOn) Tv.powerOff() else Tv.powerOn()
+                            val ok = if (wasOn) Tv.powerOff() else Tv.powerOn(wasOff = true)
                             busy = false
                             if (!ok) Aviso.mostrar(
                                 if (wasOn) "No se apagó. Mantené apretado el botón TV y tocá Guardar con la tele prendida para vincularla."
@@ -1572,7 +1572,7 @@ private fun TvDialog(onClose: () -> Unit) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Cerrar el menú de inicio al prender", color = Label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text("La tele abre su barra de inicio al prenderse; la app la cierra sola a los 4 segundos.", color = Fx.Sub, fontSize = 12.sp)
+                            Text("La tele abre su barra de inicio al prenderse; la app la cierra sola en unos segundos.", color = Fx.Sub, fontSize = 12.sp)
                         }
                         androidx.compose.material3.Switch(
                             checked = closeHome,

@@ -81,7 +81,7 @@ object Scenes {
                 delay(1200)
                 if (Ctl.boxOn.value == false) Ctl.key(K.POWER)
             }
-            val ok = Tv.powerOn()
+            val ok = Tv.powerOn(wasOff = true)
             return when {
                 !connected && !ok -> "No pude prender ni el deco ni la tele."
                 !connected -> "Prendí la tele, pero no pude conectar con el deco."
@@ -98,7 +98,7 @@ object Scenes {
         Tv.init(ctx)
         if (Tv.saved.value == null) return "Configurá la tele en la app (mantené apretado el botón TV)."
         val on = Tv.refresh() == true
-        val ok = if (on) Tv.powerOff() else Tv.powerOn()
+        val ok = if (on) Tv.powerOff() else Tv.powerOn(wasOff = true)
         return if (ok) null else if (on) "La tele no se apagó." else "La tele no se prendió."
     }
 

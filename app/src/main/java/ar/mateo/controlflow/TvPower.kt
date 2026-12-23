@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -284,19 +285,56 @@ object Tv {
 
     /**
      * Al prenderse, la Samsung abre su barra de inicio (Smart Hub) y la deja abierta.
-     * Si está activado, unos segundos después de prenderla le mandamos «Volver» para cerrarla
+     * Si está activado, después de prenderla le mandamos «Volver» (varias veces) para cerrarla
      * y que quede la imagen del deco.
      */
     var closeHome: Boolean
         get() = prefs.getBoolean("close_home", true)
         set(v) { prefs.edit().putBoolean("close_home", v).apply() }
 
+    /** Hasta cuándo puede seguir a la vista el inicio de la tele (0 = no la prendimos recién). */
+    @Volatile private var homeUntil = 0L
+    @Volatile private var closeJob: Job? = null
+
+    /** Manda «Volver» a la tele; si todavía no acepta órdenes (recién arranca), insiste unos segundos. */
+    private suspend fun sendReturn(ip: String, tries: Int): Boolean {
+        repeat(tries) { i ->
+            if (i > 0) delay(1200)
+            if (remote(ip, "KEY_RETURN", 3000)) return true
+        }
+        return false
+    }
+
+    /** El inicio puede tardar en aparecer: se manda «Volver» a los 4, 8 y 13 segundos, no una sola vez. */
     private fun closeHomeLater(ip: String) {
         if (!closeHome) return
-        AppScope.launch {
-            delay(4000)
-            remote(ip, "KEY_RETURN", 3000)
+        val t0 = System.currentTimeMillis()
+        homeUntil = t0 + 40_000
+        closeJob?.cancel()
+        closeJob = AppScope.launch {
+            for (at in listOf(4000L, 8000L, 13000L)) {
+                delay((t0 + at - System.currentTimeMillis()).coerceAtLeast(0))
+                sendReturn(ip, 3)
+            }
         }
+    }
+
+    /** Cierra ya el inicio de la tele si se prendió hace poco (lo usa el botón flow antes de abrir Flow). */
+    suspend fun closeHomeNow() {
+        if (System.currentTimeMillis() >= homeUntil) return
+        homeUntil = 0; closeJob?.cancel()
+        saved.value?.let { sendReturn(it.ip, 1); delay(500) }
+    }
+
+    /**
+     * Se tocó un botón del control. «Atrás», con la tele recién prendida, también va a la tele, porque su
+     * inicio tapa al deco. Cualquier otro botón corta los «Volver» automáticos, para no pisar lo que hacés.
+     */
+    fun userKey(back: Boolean, first: Boolean) {
+        if (System.currentTimeMillis() >= homeUntil) return
+        closeJob?.cancel()
+        if (!back) { homeUntil = 0; return }
+        if (first) saved.value?.let { tv -> AppScope.launch { sendReturn(tv.ip, 1) } }
     }
 
     /** Vincular con la tele PRENDIDA: la tele muestra un cartel y hay que elegir «Permitir». */
@@ -355,14 +393,20 @@ object Tv {
     /**
      * Prende la tele y espera a que responda (hasta ~15 s).
      *  - Si está en reposo con la red activa → tecla POWER por red.
+     *  - [wasOff]: recién vimos que estaba apagada (si ahora está prendida, la prendió el deco).
      *  - Si no responde → paquete mágico (Wake-on-LAN) y, si despierta en reposo, tecla POWER.
      */
-    suspend fun powerOn(): Boolean {
+    suspend fun powerOn(wasOff: Boolean = false): Boolean {
         var tv = saved.value ?: return false
         val log = mutableListOf<String>()
         try {
             val now = info(tv.ip, 1000)
-            if (now != null && now.on) { log.add("ya estaba prendida"); isOn.value = true; return true }
+            if (now != null && now.on) { 
+                log.add("ya estaba prendida"); isOn.value = true
+                // la prendió el deco por el cable HDMI un segundo antes: el inicio de la tele aparece igual
+                if (wasOff) closeHomeLater(tv.ip)
+                return true
+            }
             var keySent = false
             if (now != null) {
                 log.add("en reposo con red")

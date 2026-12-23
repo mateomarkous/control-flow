@@ -5,8 +5,12 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
@@ -154,7 +158,7 @@ object Ctl {
                 if (fails >= 2) relocate()
                 if (keepAlive()) main.postDelayed({ if (keepAlive() && conn.value is Conn.Error) connect() }, 2500)
             }
-        }, { pkg -> currentApp.value = pkg }, { on -> boxOn.value = on })
+        }, { pkg -> currentApp.value = pkg; appReports.value++ }, { on -> boxOn.value = on })
         session = s
         s.start()
     }
@@ -182,6 +186,10 @@ object Ctl {
     }
 
     fun key(code: Int, direction: Int = 3) {
+        if (code !in VOLUME_KEYS) {
+            flowJob?.cancel() // si tocás otro botón, la apertura de Flow en curso no te pisa
+            Tv.userKey(back = code == 4, first = direction != 2)
+        }
         if (direction != 3) { // mantener apretado: solo con conexión activa
             val s = session
             if (s == null || conn.value != Conn.Connected) { if (conn.value != Conn.Connecting) connect(); return }
@@ -191,6 +199,7 @@ object Ctl {
     }
 
     fun openApp(link: String) {
+        flowJob?.cancel()
         whenConnected { openApp(link) }?.openApp(link)
     }
 
@@ -240,22 +249,57 @@ object Ctl {
         whenConnected { sendFlowWay(i) } ?: return
         if (w.key == -1) { if (flowKey > 0) key(flowKey); return }
         if (w.key == -2) {
-            // Inicio deja marcada la primera app de «Apps favoritas» (Flow); por las dudas
-            // se va todo a la izquierda de esa fila y se abre con OK.
-            thread {
-                session?.key(3) // HOME
-                Thread.sleep(1500)
-                repeat(3) { session?.key(21); Thread.sleep(120) } // izquierda
-                Thread.sleep(250)
-                session?.key(23) // OK
-            }
+            launchFlowFromHome()
             return
         }
         if (w.key > 0) { key(w.key); return }
         thread { for ((n, l) in w.links.withIndex()) { if (n > 0) Thread.sleep(500); session?.openApp(l) } }
     }
 
-    /** Botón flow: usa la forma elegida (por defecto la 1). */
+    private val VOLUME_KEYS = setOf(24, 25, 164)
+    /** Cuenta los avisos de «app en pantalla» del deco: sirve para saber si llegó uno nuevo. */
+    private val appReports = MutableStateFlow(0)
+    @Volatile private var flowJob: Job? = null
+    /** Paquete de la pantalla de Inicio del deco, aprendido la última vez que se apretó Inicio desde acá. */
+    @Volatile private var homePkg: String? = null
+    private fun isHome(pkg: String?) = pkg != null && (pkg == homePkg || pkg.contains("launcher", ignoreCase = true))
+
+    /**
+     * Forma 8: Inicio, todo a la izquierda de «Apps favoritas» y OK en la primera (Flow).
+     * En vez de esperar un tiempo fijo, espera a que el deco avise que llegó a Inicio, y después
+     * confirma que se abrió Flow; si se quedó en otro lado, lo intenta de nuevo (hasta 3 veces).
+     * Si el deco no avisa qué hay en pantalla, no repite: podría sacarte de Flow ya abierto.
+     */
+    @Synchronized
+    private fun launchFlowFromHome() {
+        if (flowJob?.isActive == true) return // tocarlo dos veces mezclaba las dos secuencias
+        flowJob = AppScope.launch(Dispatchers.IO) {
+            val aviso = if (foreground) Aviso.mostrar("Abriendo Flow…", Aviso.Tipo.Espera) else -1L
+            try {
+                Tv.closeHomeNow() // recién prendida, la tele puede tener su propio inicio tapando al deco
+                if (boxOn.value == false) { session?.key(224); delay(3000) } // deco dormido: despertarlo primero
+                for (intento in 0 until 3) {
+                    val wasHome = isHome(currentApp.value)
+                    val before = appReports.value
+                    session?.key(3) // HOME
+                    val reported = withTimeoutOrNull(if (wasHome) 1200L else 4000L) { appReports.first { it != before } } != null
+                    val now = currentApp.value
+                    if (reported && now != null && !flowOnScreen()) homePkg = now
+                    val knowsHome = isHome(now)
+                    delay(if (wasHome && !reported) 300L else 1000L)
+                    // alcanza para volver a la primera aunque Inicio haya quedado parado en la octava app
+                    repeat(8) { session?.key(21); delay(120) }
+                    delay(300)
+                    session?.key(23) // OK
+                    if (!knowsHome) return@launch // no hay forma de confirmar
+                    if (withTimeoutOrNull(8000L) { currentApp.first { flowOnScreen() } } != null) return@launch
+                }
+                Scenes.toast(app, "No pude abrir Flow. Fijate que sea la primera de «Apps favoritas» en el Inicio del deco.")
+            } finally { Aviso.ocultar(aviso) }
+        }
+    }
+
+    /** Botón flow: usa la forma elegida (por defecto la 8). */
     fun openFlow() = sendFlowWay(flowWay)
 
     /** 0 = Play 126 / Pausa 127 · 1 = los dos mandan Play/Pausa (85) · 2 = los dos mandan OK (23) */
