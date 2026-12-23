@@ -158,7 +158,10 @@ object Ctl {
                 if (fails >= 2) relocate()
                 if (keepAlive()) main.postDelayed({ if (keepAlive() && conn.value is Conn.Error) connect() }, 2500)
             }
-        }, { pkg -> currentApp.value = pkg; appReports.value++ }, { on -> boxOn.value = on })
+        }, { pkg ->
+            currentApp.value = pkg; appReports.value++
+            if (flowOnScreen() && !flowReported) flowReported = true
+        }, { on -> boxOn.value = on })
         session = s
         s.start()
     }
@@ -259,6 +262,10 @@ object Ctl {
     private val VOLUME_KEYS = setOf(24, 25, 164)
     /** Cuenta los avisos de «app en pantalla» del deco: sirve para saber si llegó uno nuevo. */
     private val appReports = MutableStateFlow(0)
+    /** true si alguna vez el deco avisó «Flow está en pantalla» (sin eso no se puede confirmar que abrió). */
+    private var flowReported: Boolean
+        get() = prefs.getBoolean("flow_reported", false)
+        set(v) { prefs.edit().putBoolean("flow_reported", v).apply() }
     @Volatile private var flowJob: Job? = null
     /** Paquete de la pantalla de Inicio del deco, aprendido la última vez que se apretó Inicio desde acá. */
     @Volatile private var homePkg: String? = null
@@ -293,6 +300,7 @@ object Ctl {
                     session?.key(23) // OK
                     if (!knowsHome) return@launch // no hay forma de confirmar
                     if (withTimeoutOrNull(8000L) { currentApp.first { flowOnScreen() } } != null) return@launch
+                    if (!flowReported) return@launch // este deco nunca avisó de Flow: no repetir a ciegas
                 }
                 Scenes.toast(app, "No pude abrir Flow. Fijate que sea la primera de «Apps favoritas» en el Inicio del deco.")
             } finally { Aviso.ocultar(aviso) }

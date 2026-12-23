@@ -368,6 +368,7 @@ object Tv {
 
     /** Apaga la tele con la tecla POWER por red. Devuelve true si dejó de estar prendida. */
     suspend fun powerOff(): Boolean {
+        homeUntil = 0; closeJob?.cancel()
         var tv = saved.value ?: return false
         val log = mutableListOf<String>()
         try {
@@ -401,7 +402,7 @@ object Tv {
         val log = mutableListOf<String>()
         try {
             val now = info(tv.ip, 1000)
-            if (now != null && now.on) { 
+            if (now != null && now.on) {
                 log.add("ya estaba prendida"); isOn.value = true
                 // la prendió el deco por el cable HDMI un segundo antes: el inicio de la tele aparece igual
                 if (wasOff) closeHomeLater(tv.ip)
