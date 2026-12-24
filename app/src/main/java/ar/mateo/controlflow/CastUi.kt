@@ -407,22 +407,29 @@ private fun TrackIcon(next: Boolean, dim: Boolean) = Canvas(Modifier.size(20.dp)
     drawRect(col, Offset(x, 0f), androidx.compose.ui.geometry.Size(size.width * 0.18f, size.height))
 }
 
+/** Atrasar / adelantar: flechas dobles rectas del lado hacia donde va (« 10 y 10 »), para entenderlo de un vistazo. */
 @Composable
 private fun SkipLabel(n: String, back: Boolean, dim: Boolean) {
     val col = if (dim) Fx.Sub.copy(alpha = 0.5f) else CLabel
-    Box(contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(40.dp)) {
-            val w = size.minDimension * 0.07f
-            drawArc(col, if (back) -70f else -110f, if (back) -280f else 280f, false, style = Stroke(w, cap = StrokeCap.Round))
-            // arrow head at the top
-            val x = size.width / 2; val y = size.height * 0.04f
-            val d = size.width * 0.12f
-            val p = Path()
-            if (back) { p.moveTo(x - d * 0.2f, y - d * 0.7f); p.lineTo(x - d * 1.1f, y + 0.6f); p.lineTo(x - d * 0.2f, y + d * 0.8f) }
-            else { p.moveTo(x + d * 0.2f, y - d * 0.7f); p.lineTo(x + d * 1.1f, y + 0.6f); p.lineTo(x + d * 0.2f, y + d * 0.8f) }
-            drawPath(p, col, style = Stroke(w, cap = StrokeCap.Round))
-        }
-        Text(n, color = col, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (back) SkipArrows(true, col)
+        Text(n, color = col, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        if (!back) SkipArrows(false, col)
+    }
+}
+
+@Composable
+private fun SkipArrows(back: Boolean, col: Color) = Canvas(Modifier.size(15.dp, 14.dp)) {
+    val w = 2.6.dp.toPx()
+    val m = w / 2                       // margen para que la punta redondeada no se corte
+    val half = size.height / 2 - m      // cada flecha: ángulo de 45°
+    for (i in 0..1) {
+        val x0 = m + i * (size.width - 2 * m - half)
+        val tip = if (back) x0 else x0 + half
+        val tail = if (back) x0 + half else x0
+        val p = Path()
+        p.moveTo(tail, m); p.lineTo(tip, size.height / 2); p.lineTo(tail, size.height - m)
+        drawPath(p, col, style = Stroke(w, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
     }
 }
 
