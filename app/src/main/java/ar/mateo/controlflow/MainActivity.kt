@@ -98,6 +98,7 @@ object K {
     const val D0 = 7 // 0..9 = 7..16
     const val UP = 19; const val DOWN = 20; const val LEFT = 21; const val RIGHT = 22; const val OK = 23
     const val VOL_UP = 24; const val VOL_DOWN = 25; const val POWER = 26
+    const val MUTE = 164 // silenciar / volver el sonido (la misma tecla hace las dos cosas)
     const val EXIT = 111 // ESCAPE
     const val CH_UP = 166; const val CH_DOWN = 167
     const val GUIDE = 172; const val TV_INPUT = 178; const val LAST = 229
@@ -393,9 +394,12 @@ fun RemoteScreen(conn: Conn, onSetup: () -> Unit) {
             // VOL · home · CH
             Row(Modifier.fillMaxWidth().padding(horizontal = u * 6), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Rocker(u, "VOL", { Ctl.key(K.VOL_UP) }, { Ctl.key(K.VOL_DOWN) }, top = { PlusIcon(u) }, bottom = { MinusIcon(u) })
-                // home arriba y, debajo, Play | Pausa (como en un control de verdad)
+                // silenciar + home arriba y, debajo, Play | Pausa (los dos pisos miden 150 de ancho)
                 Column(Modifier.height(u * 150), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
-                    RoundKey(u, 70, onFire = { Ctl.key(K.HOME) }) { RingIcon(u) }
+                    Row(Modifier.width(u * 150), horizontalArrangement = Arrangement.SpaceBetween) {
+                        RoundKey(u, 70, onFire = { Ctl.key(K.MUTE) }) { MuteIcon(u) }
+                        RoundKey(u, 70, onFire = { Ctl.key(K.HOME) }) { RingIcon(u) }
+                    }
                     MediaPill(u, onPlay = { Ctl.play() }, onPause = { Ctl.pause() })
                 }
                 Rocker(u, "CH", { Ctl.key(K.CH_UP) }, { Ctl.key(K.CH_DOWN) }, top = { Chevron(u, up = true) }, bottom = { Chevron(u, up = false) })
@@ -1303,6 +1307,20 @@ private fun BackIcon(u: Dp) = Canvas(Modifier.size(u * 26)) {
 @Composable
 private fun RingIcon(u: Dp) = Canvas(Modifier.size(u * 40)) {
     drawCircle(Label, radius = size.minDimension * 0.42f, style = Stroke(size.minDimension * 0.1f))
+}
+
+/** Silenciar: parlante con una cruz. No muestra si la tele está en silencio porque el deco no lo avisa de forma confiable. */
+@Composable
+private fun MuteIcon(u: Dp) = Canvas(Modifier.size(u * 30)) {
+    val w = size.width; val h = size.height; val sw = w * 0.085f
+    val p = Path()
+    p.moveTo(w * 0.05f, h * 0.36f); p.lineTo(w * 0.22f, h * 0.36f)
+    p.lineTo(w * 0.48f, h * 0.14f); p.lineTo(w * 0.48f, h * 0.86f)
+    p.lineTo(w * 0.22f, h * 0.64f); p.lineTo(w * 0.05f, h * 0.64f); p.close()
+    drawPath(p, Label)
+    drawPath(p, Label, style = Stroke(sw * 0.7f, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    drawLine(Label, Offset(w * 0.66f, h * 0.36f), Offset(w * 0.94f, h * 0.64f), sw, StrokeCap.Round)
+    drawLine(Label, Offset(w * 0.94f, h * 0.36f), Offset(w * 0.66f, h * 0.64f), sw, StrokeCap.Round)
 }
 
 @Composable
